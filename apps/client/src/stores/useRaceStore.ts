@@ -21,6 +21,22 @@ export interface RaceHudState {
   gear: number; // 0 = R, 1..5
   rpm: number; // 1000..8500
   turboBar: number; // 0..1.6 BAR boost gauge
+  // Physics diagnostics (dev overlay)
+  forwardSpeedMs: number;
+  lateralSpeedMs: number;
+  worldSpeedMs: number;
+  headingDeg: number;
+  moveDirDeg: number;
+  slipAngleDeg: number;
+  yawRateRad: number;
+  frontGrip: number;
+  rearGrip: number;
+  steerInput: number;
+  driftFactor: number;
+  handbrakeActive: boolean;
+  stabilizationApplied: number;
+  weightTransfer: number;
+  lateralG: number;
   place: number;
   totalRacers: number;
   lap: number; // 1-based display lap
@@ -57,6 +73,21 @@ const INITIAL_HUD: RaceHudState = {
   gear: 1,
   rpm: 1100,
   turboBar: 0,
+  forwardSpeedMs: 0,
+  lateralSpeedMs: 0,
+  worldSpeedMs: 0,
+  headingDeg: 0,
+  moveDirDeg: 0,
+  slipAngleDeg: 0,
+  yawRateRad: 0,
+  frontGrip: 1,
+  rearGrip: 1,
+  steerInput: 0,
+  driftFactor: 0,
+  handbrakeActive: false,
+  stabilizationApplied: 0,
+  weightTransfer: 0,
+  lateralG: 0,
   place: 1,
   totalRacers: 1,
   lap: 1,

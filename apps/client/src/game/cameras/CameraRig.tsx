@@ -31,7 +31,7 @@ export function CameraRig({ controller }: CameraRigProps) {
     if (!local) return;
 
     const { cameraMode, reducedMotion, chaseDistance } = useSettingsStore.getState();
-    const { x, z, yaw, vx, vz, yawRate, drifting, trackIndex } = local.state;
+    const { x, z, yaw, vx, vz, yawRate, trackIndex } = local.state;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const rx = -fz;
@@ -50,12 +50,24 @@ export function CameraRig({ controller }: CameraRigProps) {
       const back = (6.3 + speedNorm * 1.4) * chaseDistance;
       const height = (2.45 + speedNorm * 0.38) * Math.min(1.15, Math.max(0.9, chaseDistance));
 
-      // Subtle lateral swing on drifts & corner anticipation
-      const driftSwing = reducedMotion ? 0 : Math.max(-1.4, Math.min(1.4, yawRate * (drifting ? 0.65 : 0.28)));
-      const lookAheadSide = reducedMotion ? 0 : Math.max(-2.2, Math.min(2.2, yawRate * 0.85));
+      // Blend chase direction smoothly toward world velocity during a drift so the
+      // player sees their car's sideways slip angle AND the corner exit clearly!
+      const velBlend =
+        !reducedMotion && speed > 8
+          ? Math.min(0.62, Math.abs(local.state.slipAngle) * 0.95)
+          : 0;
+      const velFx = speed > 1 ? vx / speed : fx;
+      const velFz = speed > 1 ? vz / speed : fz;
+      const alignX = fx * (1 - velBlend) + velFx * velBlend;
+      const alignZ = fz * (1 - velBlend) + velFz * velBlend;
+      const alignLen = Math.hypot(alignX, alignZ) || 1;
+      const chaseFx = alignX / alignLen;
+      const chaseFz = alignZ / alignLen;
 
-      let camX = x - fx * back + rx * driftSwing;
-      let camZ = z - fz * back + rz * driftSwing;
+      const lookAheadSide = reducedMotion ? 0 : Math.max(-2.4, Math.min(2.4, yawRate * 0.75));
+
+      let camX = x - chaseFx * back;
+      let camZ = z - chaseFz * back;
 
       // Keep camera safely inside cliffside/guardrail envelope to prevent clipping
       const near = nearestSample(controller.track, camX, camZ, trackIndex);
@@ -69,7 +81,11 @@ export function CameraRig({ controller }: CameraRigProps) {
       }
 
       desiredPos.current.set(camX, Math.max(1.3, height), camZ);
-      desiredLook.current.set(x + fx * 10 + rx * lookAheadSide, 1.05, z + fz * 10 + rz * lookAheadSide);
+      desiredLook.current.set(
+        x + chaseFx * 10 + rx * lookAheadSide,
+        1.05,
+        z + chaseFz * 10 + rz * lookAheadSide,
+      );
     }
 
     if (!initialized.current || cameraMode === 'hood') {

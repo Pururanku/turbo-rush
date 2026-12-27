@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import {
   VEHICLE_COLORS,
   VINYL_STYLES,
+  type HandlingMode,
   type RaceResults,
   type RoomState,
   type TimeOfDay,
@@ -87,6 +88,7 @@ interface AppStore {
   soloBotCount: number;
   activeTrackId: TrackId;
   activeTimeOfDay: TimeOfDay;
+  activeHandlingMode: HandlingMode;
   activeLaps: number;
   raceResults: RaceResults | null;
   lastError: string | null;
@@ -102,7 +104,12 @@ interface AppStore {
   setPlayerId: (id: string | null) => void;
   setRaceMode: (mode: RaceMode) => void;
   setSoloConfig: (laps: number, botCount: number) => void;
-  setActiveRaceConfig: (trackId: TrackId, laps: number, timeOfDay?: TimeOfDay) => void;
+  setActiveRaceConfig: (
+    trackId: TrackId,
+    laps: number,
+    timeOfDay?: TimeOfDay,
+    handlingMode?: HandlingMode,
+  ) => void;
   setRaceResults: (results: RaceResults | null) => void;
   setLastError: (error: string | null) => void;
 }
@@ -123,6 +130,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   soloBotCount: 2,
   activeTrackId: 'kuroyama-pass',
   activeTimeOfDay: 'midnight',
+  activeHandlingMode: 'balanced',
   activeLaps: 3,
   raceResults: null,
   lastError: null,
@@ -154,11 +162,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setPlayerId: (playerId) => set({ playerId }),
   setRaceMode: (raceMode) => set({ raceMode }),
   setSoloConfig: (soloLaps, soloBotCount) => set({ soloLaps, soloBotCount }),
-  setActiveRaceConfig: (activeTrackId, activeLaps, timeOfDay) =>
+  setActiveRaceConfig: (activeTrackId, activeLaps, timeOfDay, handlingMode) =>
     set((prev) => ({
       activeTrackId,
       activeLaps,
       activeTimeOfDay: timeOfDay ?? prev.activeTimeOfDay,
+      activeHandlingMode: handlingMode ?? prev.activeHandlingMode,
     })),
   setRaceResults: (raceResults) => set({ raceResults }),
   setLastError: (lastError) => set({ lastError }),

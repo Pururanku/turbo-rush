@@ -1,4 +1,9 @@
-import { TIME_OF_DAY_OPTIONS, type TimeOfDay } from '@turbo-rush/shared';
+import {
+  HANDLING_MODES,
+  TIME_OF_DAY_OPTIONS,
+  type HandlingMode,
+  type TimeOfDay,
+} from '@turbo-rush/shared';
 import { Button } from '../components/Button';
 import { Panel } from '../components/Panel';
 import { useAppStore } from '../stores/useAppStore';
@@ -118,11 +123,41 @@ export function SettingsPage() {
                   onChange={(e) => s.updateSettings({ showDevOverlay: e.target.checked })}
                 />
               </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Physics Drift Diagnostics (F4, Dev)</span>
+                <input
+                  type="checkbox"
+                  checked={s.showPhysicsDebug}
+                  onChange={(e) => s.updateSettings({ showPhysicsDebug: e.target.checked })}
+                />
+              </label>
             </div>
           </div>
 
           {/* Solo Atmosphere, Camera & Audio */}
           <div className="space-y-4 rounded-sm bg-[#F4F0E8]/5 p-4">
+            <div className="space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#E9AA54]">
+                Solo Handling Preset
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {HANDLING_MODES.map((hm: HandlingMode) => (
+                  <button
+                    key={hm}
+                    type="button"
+                    onClick={() => s.updateSettings({ handlingMode: hm })}
+                    className={`font-display cursor-pointer rounded-sm border py-1.5 text-[10px] uppercase ${
+                      s.handlingMode === hm
+                        ? 'border-[#D92C32] bg-[#D92C32] font-bold text-[#F4F0E8]'
+                        : 'border-[#F4F0E8]/20 bg-[#15171B] text-[#F4F0E8]/80'
+                    }`}
+                  >
+                    {hm}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="space-y-2">
               <div className="text-xs font-semibold uppercase tracking-wider text-[#E9AA54]">
                 Solo Time of Day

@@ -1,4 +1,5 @@
 import type { TimeOfDay, TrackId, VehicleColor, VinylStyle } from '../constants/game';
+import type { HandlingMode } from '../constants/handling';
 import type { VehicleId } from './vehicle';
 
 export type RoomPhase =
@@ -14,6 +15,7 @@ export type RoomPhase =
 export interface MatchSettings {
   trackId: TrackId;
   timeOfDay: TimeOfDay;
+  handlingMode: HandlingMode;
   laps: number;
   maxPlayers: number;
   finishTimeoutSec: number;

@@ -17,6 +17,7 @@ import { Effects } from './Effects';
 import { SpeedLines } from './SpeedLines';
 import { TireSmoke } from './TireSmoke';
 import { SkidMarks } from './SkidMarks';
+import { PhysicsVectors } from './PhysicsVectors';
 import { RapierProps } from '../physics/RapierProps';
 
 const ATMOSPHERE: Record<
@@ -217,6 +218,7 @@ export function GameCanvas({
       />
       {preset !== 'low' && <RapierProps controller={controller} />}
       <CarsLayer controller={controller} timeOfDay={timeOfDay} />
+      <PhysicsVectors controller={controller} />
       <SkidMarks controller={controller} enabled={particlesEnabled} />
       <TireSmoke controller={controller} preset={preset} enabled={particlesEnabled} />
       <SpeedLines controller={controller} />

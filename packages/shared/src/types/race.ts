@@ -14,9 +14,18 @@ export interface CarState {
   drifting: boolean;
   braking: boolean;
   reversing: boolean;
-  steerInput: number; // -1..1 for wheel animation & body roll
+  steerInput: number; // -1..1 smoothed steering input
   gear: number; // 1..5 (0 = R)
   rpm: number; // 1000..8500
+  /** Dynamic physical axle & drift state (synced deterministically) */
+  frontGrip: number;
+  rearGrip: number;
+  weightTransfer: number; // -1 (braking/nose down) .. +1 (accel/squat)
+  lateralG: number; // signed lateral acceleration in Gs
+  slipAngle: number; // radians between heading and world velocity
+  driftFactor: number; // 0..1 continuous drift intensity
+  handbrakeActive: boolean;
+  stabilizationApplied: number; // diagnostic stabilization torque/factor
   trackIndex: number;
 }
 

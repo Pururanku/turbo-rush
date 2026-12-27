@@ -3,6 +3,7 @@ import { ConnectionBadge } from '../components/ConnectionBadge';
 import { CheckpointArrow } from '../components/hud/CheckpointArrow';
 import { Countdown } from '../components/hud/Countdown';
 import { DevOverlay } from '../components/hud/DevOverlay';
+import { PhysicsDebugOverlay } from '../components/hud/PhysicsDebugOverlay';
 import { Minimap } from '../components/hud/Minimap';
 import { NearbyPlayers } from '../components/hud/NearbyPlayers';
 import { NitroMeter } from '../components/hud/NitroMeter';
@@ -37,6 +38,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const raceMode = useAppStore((s) => s.raceMode);
   const activeTrackId = useAppStore((s) => s.activeTrackId);
   const activeTimeOfDay = useAppStore((s) => s.activeTimeOfDay);
+  const activeHandlingMode = useAppStore((s) => s.activeHandlingMode);
   const activeLaps = useAppStore((s) => s.activeLaps);
   const soloLaps = useAppStore((s) => s.soloLaps);
   const soloBotCount = useAppStore((s) => s.soloBotCount);
@@ -50,6 +52,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const setRaceResults = useAppStore((s) => s.setRaceResults);
 
   const soloTimeOfDay = useSettingsStore((s) => s.timeOfDay);
+  const soloHandlingMode = useSettingsStore((s) => s.handlingMode);
   const paused = useRaceStore((s) => s.paused);
   const setPaused = useRaceStore((s) => s.setPaused);
   const resetHud = useRaceStore((s) => s.resetHud);
@@ -58,6 +61,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const [perf, setPerf] = useState({ fps: 0, drawCalls: 0, triangles: 0 });
   const controllerRef = useRef<GameController | null>(null);
   const timeOfDay = raceMode === 'multiplayer' ? activeTimeOfDay : soloTimeOfDay;
+  const handlingMode = raceMode === 'multiplayer' ? activeHandlingMode : soloHandlingMode;
 
   const input = useMemo(
     () =>
@@ -66,6 +70,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         onCameraCycle: () => useSettingsStore.getState().cycleCameraMode(),
         onEscape: () => useRaceStore.getState().setPaused(!useRaceStore.getState().paused),
         onDevToggle: () => useSettingsStore.getState().toggleDevOverlay(),
+        onPhysicsDebugToggle: () => useSettingsStore.getState().togglePhysicsDebug(),
       }),
     [],
   );
@@ -78,6 +83,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         room,
         localPlayerId: playerId,
         trackId: activeTrackId,
+        handlingMode: activeHandlingMode,
         laps: activeLaps,
         input,
         onCountdownBeep: (label) => soundEngine.playCountdown(label),
@@ -95,6 +101,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
     }
     return new LocalGameController({
       trackId: 'kuroyama-pass',
+      handlingMode: soloHandlingMode,
       laps: soloLaps,
       playerNickname: nickname || 'Driver',
       playerVehicleId: vehicleId,
@@ -136,6 +143,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
           local.state.rpm,
           local.state.gear,
           local.state.drifting,
+          local.state.driftFactor,
         );
       }
 
@@ -219,6 +227,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
 
       <Countdown />
       <DevOverlay fps={perf.fps} drawCalls={perf.drawCalls} triangles={perf.triangles} />
+      <PhysicsDebugOverlay handlingMode={handlingMode} />
 
       {paused && (
         <PauseMenu

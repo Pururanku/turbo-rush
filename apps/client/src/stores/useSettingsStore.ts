@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import type { TimeOfDay } from '@turbo-rush/shared';
+import type { HandlingMode, TimeOfDay } from '@turbo-rush/shared';
 
 export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra';
 export type CameraMode = 'chase' | 'hood' | 'cinematic';
@@ -20,6 +20,7 @@ export interface GraphicsOptions {
 interface PersistedSettings extends GraphicsOptions {
   reducedMotion: boolean;
   timeOfDay: TimeOfDay;
+  handlingMode: HandlingMode;
   musicEnabled: boolean;
   engineEnabled: boolean;
   sfxEnabled: boolean;
@@ -27,6 +28,7 @@ interface PersistedSettings extends GraphicsOptions {
   engineVolume: number;
   sfxVolume: number;
   showDevOverlay: boolean;
+  showPhysicsDebug: boolean;
 }
 
 const SETTINGS_KEY = 'turbo-rush-touge-settings';
@@ -80,6 +82,7 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   chaseDistance: 1.0,
   reducedMotion: false,
   timeOfDay: 'midnight',
+  handlingMode: 'balanced',
   musicEnabled: true,
   engineEnabled: true,
   sfxEnabled: true,
@@ -87,6 +90,7 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   engineVolume: 0.35,
   sfxVolume: 0.5,
   showDevOverlay: false,
+  showPhysicsDebug: false,
 };
 
 function loadSettings(): PersistedSettings {
@@ -120,6 +124,7 @@ interface SettingsStore extends PersistedSettings {
   setCameraMode: (mode: CameraMode) => void;
   cycleCameraMode: () => void;
   toggleDevOverlay: () => void;
+  togglePhysicsDebug: () => void;
 }
 
 const initial = loadSettings();
@@ -139,6 +144,7 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     chaseDistance: s.chaseDistance,
     reducedMotion: s.reducedMotion,
     timeOfDay: s.timeOfDay,
+    handlingMode: s.handlingMode,
     musicEnabled: s.musicEnabled,
     engineEnabled: s.engineEnabled,
     sfxEnabled: s.sfxEnabled,
@@ -146,6 +152,7 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     engineVolume: s.engineVolume,
     sfxVolume: s.sfxVolume,
     showDevOverlay: s.showDevOverlay,
+    showPhysicsDebug: s.showPhysicsDebug,
   };
 }
 
@@ -170,5 +177,9 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   toggleDevOverlay: () => {
     const next = !get().showDevOverlay;
     get().updateSettings({ showDevOverlay: next });
+  },
+  togglePhysicsDebug: () => {
+    const next = !get().showPhysicsDebug;
+    get().updateSettings({ showPhysicsDebug: next });
   },
 }));

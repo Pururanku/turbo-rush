@@ -16,6 +16,7 @@ const GAME_KEY_CODES = new Set([
   'KeyC',
   'Escape',
   'F3',
+  'F4',
 ]);
 
 export interface InputCallbacks {
@@ -23,6 +24,7 @@ export interface InputCallbacks {
   onCameraCycle?: () => void;
   onEscape?: () => void;
   onDevToggle?: () => void;
+  onPhysicsDebugToggle?: () => void;
 }
 
 export class KeyboardInput {
@@ -66,6 +68,7 @@ export class KeyboardInput {
       if (e.code === 'KeyC') this.callbacks.onCameraCycle?.();
       if (e.code === 'Escape') this.callbacks.onEscape?.();
       if (e.code === 'F3') this.callbacks.onDevToggle?.();
+      if (e.code === 'F4') this.callbacks.onPhysicsDebugToggle?.();
     }
 
     this.keys.add(e.code);

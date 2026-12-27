@@ -10,6 +10,7 @@ import {
   stepCar,
   type BuiltTrack,
   type CarState,
+  type HandlingMode,
   type InputFrame,
   type RaceCountdownPayload,
   type RaceEvent,
@@ -33,6 +34,7 @@ export interface NetControllerOptions {
   room: RoomState;
   localPlayerId: string;
   trackId: TrackId;
+  handlingMode: HandlingMode;
   laps: number;
   input: KeyboardInput;
   onEvent?: (event: RaceEvent) => void;
@@ -44,6 +46,7 @@ export class NetGameController implements GameController {
   readonly track: BuiltTrack;
   readonly localPlayerId: string;
   readonly laps: number;
+  readonly handlingMode: HandlingMode;
 
   private socket: TurboSocket;
   private clockSync: ClockSync;
@@ -86,6 +89,7 @@ export class NetGameController implements GameController {
     this.room = opts.room;
     this.localPlayerId = opts.localPlayerId;
     this.track = getTrack(opts.trackId);
+    this.handlingMode = opts.handlingMode;
     this.laps = opts.laps;
     this.input = opts.input;
     this.autopilot = isAutopilotRequested();
@@ -197,7 +201,7 @@ export class NetGameController implements GameController {
     let reconciled: CarState = { ...me.state };
     const frozen = me.progress.disconnected || me.progress.dnf;
     for (const f of this.pendingInputs) {
-      reconciled = stepCar(reconciled, f, vehicle, this.track, TICK_DT, frozen).state;
+      reconciled = stepCar(reconciled, f, vehicle, this.track, TICK_DT, frozen, this.handlingMode).state;
     }
 
     const errX = oldX - reconciled.x;
@@ -251,6 +255,7 @@ export class NetGameController implements GameController {
         this.track,
         TICK_DT,
         false,
+        this.handlingMode,
       ).state;
       this.steerAngles.set(this.localPlayerId, frame.steer * 0.45);
     }
@@ -397,11 +402,35 @@ export class NetGameController implements GameController {
       ? 1.45
       : Math.min(1.05, (speedMs / vehicle.maxSpeed) * 0.95);
 
+    const fx = Math.sin(local.state.yaw);
+    const fz = Math.cos(local.state.yaw);
+    const rx = -fz;
+    const rz = fx;
+    const forwardSpeedMs = local.state.vx * fx + local.state.vz * fz;
+    const lateralSpeedMs = local.state.vx * rx + local.state.vz * rz;
+    const moveDirDeg =
+      speedMs > 0.5 ? (Math.atan2(local.state.vx, local.state.vz) * 180) / Math.PI : (local.state.yaw * 180) / Math.PI;
+
     return {
       speedKmh: Math.round(speedMs * 3.6),
       gear: local.state.gear,
       rpm: local.state.rpm,
       turboBar,
+      forwardSpeedMs,
+      lateralSpeedMs,
+      worldSpeedMs: speedMs,
+      headingDeg: (local.state.yaw * 180) / Math.PI,
+      moveDirDeg,
+      slipAngleDeg: (local.state.slipAngle * 180) / Math.PI,
+      yawRateRad: local.state.yawRate,
+      frontGrip: local.state.frontGrip,
+      rearGrip: local.state.rearGrip,
+      steerInput: local.state.steerInput,
+      driftFactor: local.state.driftFactor,
+      handbrakeActive: local.state.handbrakeActive,
+      stabilizationApplied: local.state.stabilizationApplied,
+      weightTransfer: local.state.weightTransfer,
+      lateralG: local.state.lateralG,
       place: local.place,
       totalRacers: this.renderCars.length,
       lap: Math.min(this.laps, local.progress.lap + 1),

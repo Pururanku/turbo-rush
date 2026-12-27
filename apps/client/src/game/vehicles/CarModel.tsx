@@ -120,7 +120,6 @@ export function CarVisual({
   // Animate wheels, steering, body roll, pitch, brake/reverse lights, pop-up headlights, turbo flame
   const smoothRoll = useRef(0);
   const smoothPitch = useRef(0);
-  const prevSpeed = useRef(0);
   const spinAngle = useRef(0);
 
   useFrame(({ clock }, rawDelta) => {
@@ -134,26 +133,24 @@ export function CarVisual({
     if (live && chassisRef.current) {
       const { state } = live;
       const speed = Math.hypot(state.vx, state.vz);
-      const accelEst = (speed - prevSpeed.current) / Math.max(dt, 0.016);
-      prevSpeed.current = speed;
 
-      // Wheel rotation & front steering
+      // Wheel rotation & front steering (from authoritative smoothed steerInput)
       const dirSign = state.reversing ? -1 : 1;
       spinAngle.current += (speed / spec.wheelRadius) * dt * dirSign;
       for (let i = 0; i < 4; i++) {
         const w = wheelSpinRefs.current[i];
         if (w) w.rotation.x = spinAngle.current;
       }
-      const steerVis = state.steerInput * 0.42;
+      const steerVis = state.steerInput * 0.46;
       if (wheelSteerRefs.current[0]) wheelSteerRefs.current[0].rotation.y = steerVis;
       if (wheelSteerRefs.current[1]) wheelSteerRefs.current[1].rotation.y = steerVis;
 
-      // Body roll during turning/drifting + pitch weight transfer + subtle road suspension
-      const targetRoll = -state.yawRate * 0.055 * Math.min(speed / 20, 1.3) * (state.drifting ? 1.35 : 1);
-      const targetPitch = Math.max(-0.045, Math.min(0.045, -accelEst * 0.0014));
-      smoothRoll.current += (targetRoll - smoothRoll.current) * (1 - Math.exp(-dt * 12));
+      // Physical weight transfer pitch & lateral-G body roll
+      const targetRoll = Math.max(-0.11, Math.min(0.11, state.lateralG * 0.048));
+      const targetPitch = Math.max(-0.055, Math.min(0.055, -state.weightTransfer * 0.045));
+      smoothRoll.current += (targetRoll - smoothRoll.current) * (1 - Math.exp(-dt * 11));
       smoothPitch.current += (targetPitch - smoothPitch.current) * (1 - Math.exp(-dt * 10));
-      const bump = speed > 4 ? Math.sin(clock.elapsedTime * 22) * 0.012 : 0;
+      const bump = speed > 4 ? Math.sin(clock.elapsedTime * 22) * 0.011 : 0;
 
       chassisRef.current.rotation.z = smoothRoll.current;
       chassisRef.current.rotation.x = smoothPitch.current;

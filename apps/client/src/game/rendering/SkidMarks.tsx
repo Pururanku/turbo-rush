@@ -36,7 +36,8 @@ export function SkidMarks({
     let dirty = false;
     for (const c of controller.getRenderCars()) {
       const speed = Math.hypot(c.state.vx, c.state.vz);
-      if (!c.state.drifting && !(c.state.braking && speed > 22)) continue;
+      const heavyLock = c.state.braking && !c.state.handbrakeActive && speed > 25;
+      if (!((c.state.drifting && speed > 8) || heavyLock)) continue;
 
       const fx = Math.sin(c.state.yaw);
       const fz = Math.cos(c.state.yaw);

@@ -10,6 +10,7 @@ import {
   getVehicleDef,
   normalizeAngle,
   type BuiltTrack,
+  type HandlingMode,
   type RaceEvent,
   type RaceResults,
   type TrackId,
@@ -23,6 +24,7 @@ import { KeyboardInput, isAutopilotRequested } from './input';
 
 export interface LocalRaceOptions {
   trackId: TrackId;
+  handlingMode: HandlingMode;
   laps: number;
   playerNickname: string;
   playerVehicleId: VehicleId;
@@ -115,6 +117,7 @@ export class LocalGameController implements GameController {
         slot,
       })),
       'SOLO',
+      opts.handlingMode,
     );
     this.syncRenderCars();
   }
@@ -269,11 +272,35 @@ export class LocalGameController implements GameController {
       ? 1.45
       : Math.min(1.05, (speedMs / vehicle.maxSpeed) * 0.95);
 
+    const fx = Math.sin(local.state.yaw);
+    const fz = Math.cos(local.state.yaw);
+    const rx = -fz;
+    const rz = fx;
+    const forwardSpeedMs = local.state.vx * fx + local.state.vz * fz;
+    const lateralSpeedMs = local.state.vx * rx + local.state.vz * rz;
+    const moveDirDeg =
+      speedMs > 0.5 ? (Math.atan2(local.state.vx, local.state.vz) * 180) / Math.PI : (local.state.yaw * 180) / Math.PI;
+
     return {
       speedKmh: Math.round(speedMs * 3.6),
       gear: local.state.gear,
       rpm: local.state.rpm,
       turboBar,
+      forwardSpeedMs,
+      lateralSpeedMs,
+      worldSpeedMs: speedMs,
+      headingDeg: (local.state.yaw * 180) / Math.PI,
+      moveDirDeg,
+      slipAngleDeg: (local.state.slipAngle * 180) / Math.PI,
+      yawRateRad: local.state.yawRate,
+      frontGrip: local.state.frontGrip,
+      rearGrip: local.state.rearGrip,
+      steerInput: local.state.steerInput,
+      driftFactor: local.state.driftFactor,
+      handbrakeActive: local.state.handbrakeActive,
+      stabilizationApplied: local.state.stabilizationApplied,
+      weightTransfer: local.state.weightTransfer,
+      lateralG: local.state.lateralG,
       place: local.place,
       totalRacers: this.renderCars.length,
       lap: Math.min(this.laps, local.progress.lap + 1),

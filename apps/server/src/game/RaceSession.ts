@@ -69,6 +69,7 @@ export class RaceSession {
         slot,
       })),
       room.code,
+      room.settings.handlingMode,
     );
   }
 
@@ -82,6 +83,7 @@ export class RaceSession {
     this.hooks.onLoad(this.room.code, {
       trackId: this.room.settings.trackId,
       timeOfDay: this.room.settings.timeOfDay,
+      handlingMode: this.room.settings.handlingMode,
       laps: this.room.settings.laps,
       grid: this.grid,
     });
@@ -252,6 +254,7 @@ export class RaceSession {
       loadPayload: {
         trackId: this.room.settings.trackId,
         timeOfDay: this.room.settings.timeOfDay,
+        handlingMode: this.room.settings.handlingMode,
         laps: this.room.settings.laps,
         grid: this.grid,
       },

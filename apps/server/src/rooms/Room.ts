@@ -52,6 +52,7 @@ export class Room {
     this.settings = {
       trackId: 'kuroyama-pass',
       timeOfDay: 'midnight',
+      handlingMode: 'balanced',
       laps: DEFAULT_LAPS,
       maxPlayers: MAX_PLAYERS,
       finishTimeoutSec: defaultFinishTimeoutSec,

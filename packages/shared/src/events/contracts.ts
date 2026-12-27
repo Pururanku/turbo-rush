@@ -1,4 +1,5 @@
 import type { TimeOfDay, TrackId, VehicleColor, VinylStyle } from '../constants/game';
+import type { HandlingMode } from '../constants/handling';
 import type { InputFrame } from '../types/input';
 import type { RaceEvent, RaceResults, Snapshot } from '../types/race';
 import type { MatchSettings, RoomState } from '../types/room';
@@ -69,6 +70,7 @@ export interface NetPongData {
 export interface RaceLoadPayload {
   trackId: TrackId;
   timeOfDay: TimeOfDay;
+  handlingMode: HandlingMode;
   laps: number;
   grid: { playerId: string; slot: number }[];
 }

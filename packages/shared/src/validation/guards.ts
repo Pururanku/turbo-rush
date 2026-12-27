@@ -15,6 +15,7 @@ import {
   type VehicleColor,
   type VinylStyle,
 } from '../constants/game';
+import { HANDLING_MODES, type HandlingMode } from '../constants/handling';
 import { MAX_INPUT_SEQ } from '../constants/network';
 import type { InputFrame } from '../types/input';
 import type { MatchSettings } from '../types/room';
@@ -24,6 +25,7 @@ const VALID_VEHICLE_IDS = new Set<string>(['hachiro', 'kage', 'raijin']);
 const VALID_COLORS = new Set<string>(VEHICLE_COLORS);
 const VALID_VINYLS = new Set<string>(VINYL_STYLES);
 const VALID_TIMES = new Set<string>(TIME_OF_DAY_OPTIONS);
+const VALID_HANDLING = new Set<string>(HANDLING_MODES);
 const VALID_TRACK_IDS = new Set<string>(['kuroyama-pass']);
 const ROOM_CODE_REGEX = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
 const NICKNAME_ALLOWED = /^[A-Za-z0-9 _.-]+$/;
@@ -70,6 +72,10 @@ export function isTimeOfDay(value: unknown): value is TimeOfDay {
   return typeof value === 'string' && VALID_TIMES.has(value);
 }
 
+export function isHandlingMode(value: unknown): value is HandlingMode {
+  return typeof value === 'string' && VALID_HANDLING.has(value);
+}
+
 export function isTrackId(value: unknown): value is TrackId {
   return typeof value === 'string' && VALID_TRACK_IDS.has(value);
 }
@@ -108,6 +114,10 @@ export function sanitizePartialSettings(
   if ('timeOfDay' in raw && raw.timeOfDay !== undefined) {
     if (!isTimeOfDay(raw.timeOfDay)) return null;
     out.timeOfDay = raw.timeOfDay;
+  }
+  if ('handlingMode' in raw && raw.handlingMode !== undefined) {
+    if (!isHandlingMode(raw.handlingMode)) return null;
+    out.handlingMode = raw.handlingMode;
   }
   if ('laps' in raw && raw.laps !== undefined) {
     if (

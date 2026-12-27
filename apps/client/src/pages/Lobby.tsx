@@ -1,10 +1,12 @@
 import { useState } from 'react';
 import {
   AVAILABLE_TRACKS,
+  HANDLING_MODES,
   LAPS_RANGE,
   MIN_PLAYERS,
   TIME_OF_DAY_OPTIONS,
   VEHICLE_LIST,
+  type HandlingMode,
   type TimeOfDay,
 } from '@turbo-rush/shared';
 import { Button } from '../components/Button';
@@ -89,6 +91,13 @@ export function Lobby() {
 
   const updateTimeOfDay = (timeOfDay: TimeOfDay) => {
     getSocket().emit('room:settings', { timeOfDay }, (res) => {
+      if (!res.ok) setError(res.error.message);
+      else setRoom(res.data);
+    });
+  };
+
+  const updateHandlingMode = (handlingMode: HandlingMode) => {
+    getSocket().emit('room:settings', { handlingMode }, (res) => {
       if (!res.ok) setError(res.error.message);
       else setRoom(res.data);
     });
@@ -304,6 +313,27 @@ export function Lobby() {
                     }`}
                   >
                     {tod}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs text-[#F4F0E8]/65">Handling Assist (Shared)</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {HANDLING_MODES.map((hm) => (
+                  <button
+                    key={hm}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => updateHandlingMode(hm)}
+                    className={`font-display cursor-pointer rounded-sm border py-1.5 text-[10px] uppercase disabled:cursor-not-allowed disabled:opacity-50 ${
+                      room.settings.handlingMode === hm
+                        ? 'border-[#D92C32] bg-[#D92C32] font-bold text-[#F4F0E8]'
+                        : 'border-[#F4F0E8]/20 bg-[#0F1115] text-[#F4F0E8]/80'
+                    }`}
+                  >
+                    {hm}
                   </button>
                 ))}
               </div>

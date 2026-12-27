@@ -54,9 +54,12 @@ export function TireSmoke({
 
     for (const c of controller.getRenderCars()) {
       const speed = Math.hypot(c.state.vx, c.state.vz);
-      const shouldSmoke = c.state.drifting || (c.state.braking && speed > 20);
+      // Strictly triggered by genuine physical slip / wheel lockup — never stationary handbrake
+      const heavyBrakeLock = c.state.braking && !c.state.handbrakeActive && speed > 26;
+      const shouldSmoke = (c.state.drifting && c.state.driftFactor > 0.12 && speed > 8) || heavyBrakeLock;
       if (!shouldSmoke) continue;
 
+      const intensity = c.state.drifting ? Math.max(0.35, c.state.driftFactor) : 0.4;
       const fx = Math.sin(c.state.yaw);
       const fz = Math.cos(c.state.yaw);
       const rx = -fz;
@@ -67,10 +70,10 @@ export function TireSmoke({
         p.x = c.state.x - fx * 1.45 + rx * side;
         p.y = 0.24;
         p.z = c.state.z - fz * 1.45 + rz * side;
-        p.vx = (Math.random() - 0.5) * 1.6 - fx * 1.5;
-        p.vy = 0.9 + Math.random() * 1.1;
-        p.vz = (Math.random() - 0.5) * 1.6 - fz * 1.5;
-        p.maxLife = c.state.drifting ? 0.72 : 0.36;
+        p.vx = (Math.random() - 0.5) * 1.6 - c.state.vx * 0.08;
+        p.vy = 0.8 + Math.random() * 1.1 * intensity;
+        p.vz = (Math.random() - 0.5) * 1.6 - c.state.vz * 0.08;
+        p.maxLife = c.state.drifting ? 0.45 + intensity * 0.45 : 0.32;
         p.life = p.maxLife;
       }
     }

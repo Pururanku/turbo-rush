@@ -98,7 +98,14 @@ class SoundEngine {
     this.driftGain = dGain;
   }
 
-  updateEngine(speedMs: number, boosting: boolean, rpm = 2000, gear = 1, drifting = false): void {
+  updateEngine(
+    speedMs: number,
+    boosting: boolean,
+    rpm = 2000,
+    gear = 1,
+    drifting = false,
+    driftFactor = 0,
+  ): void {
     const s = useSettingsStore.getState();
     if (!this.ctx) return;
 
@@ -125,7 +132,9 @@ class SoundEngine {
     this.lastGear = gear;
 
     if (this.driftGain) {
-      const targetDriftVol = s.sfxEnabled && drifting && speedMs > 12 ? s.sfxVolume * 0.14 : 0;
+      const intensity = Math.max(0.25, Math.min(1, driftFactor));
+      const targetDriftVol =
+        s.sfxEnabled && drifting && speedMs > 9 ? s.sfxVolume * 0.16 * intensity : 0;
       this.driftGain.gain.setTargetAtTime(targetDriftVol, this.ctx.currentTime, 0.06);
     }
   }

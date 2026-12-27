@@ -99,6 +99,9 @@ Teammates on the same Wi-Fi/LAN open `http://<HOST_IP>:3001` (allow port `3001` 
 | `C` | Cycle Camera (Chase / Hood / Cinematic) |
 | `Esc` | Pause / Settings |
 | `F3` | Telemetry Overlay |
+| `F4` | Physics Drift Diagnostics & 3D Vectors (Dev) |
+
+See [docs/PHYSICS_TUNING.md](docs/PHYSICS_TUNING.md) for full dual-axle touge handling & preset tuning parameters.
 
 ---
 

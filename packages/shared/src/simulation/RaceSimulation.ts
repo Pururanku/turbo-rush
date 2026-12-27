@@ -1,4 +1,5 @@
 import { RESET_COOLDOWN_MS, TICK_DT } from '../constants/game';
+import type { HandlingMode } from '../constants/handling';
 import { INPUT_QUEUE_MAX } from '../constants/network';
 import type { BuiltTrack } from '../tracks/buildTrack';
 import type { InputFrame } from '../types/input';
@@ -43,6 +44,7 @@ export class RaceSimulation {
   readonly track: BuiltTrack;
   readonly laps: number;
   readonly roomCode: string;
+  readonly handlingMode: HandlingMode;
   tick = 0;
   raceTimeMs = 0;
   started = false;
@@ -54,10 +56,12 @@ export class RaceSimulation {
     laps: number,
     entrants: readonly RaceEntrant[],
     roomCode = 'SOLO',
+    handlingMode: HandlingMode = 'balanced',
   ) {
     this.track = track;
     this.laps = laps;
     this.roomCode = roomCode;
+    this.handlingMode = handlingMode;
 
     entrants.forEach((entrant, idx) => {
       const slotDef = track.spawnSlots[entrant.slot % track.spawnSlots.length];
@@ -213,7 +217,15 @@ export class RaceSimulation {
         }
       }
 
-      const res = stepCar(racer.state, input, vehicle, this.track, dt, isFrozen);
+      const res = stepCar(
+        racer.state,
+        input,
+        vehicle,
+        this.track,
+        dt,
+        isFrozen,
+        this.handlingMode,
+      );
       racer.state = res.state;
 
       if (res.hitBoostPad) {
