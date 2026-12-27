@@ -1,0 +1,96 @@
+import {
+  INTERP_DELAY_MS,
+  MAX_EXTRAPOLATION_MS,
+  SNAPSHOT_BUFFER_MS,
+  lerp,
+  lerpAngle,
+  type CarState,
+  type Snapshot,
+  type SnapshotPlayer,
+} from '@turbo-rush/shared';
+
+export interface InterpolatedPlayer {
+  state: CarState;
+  progress: SnapshotPlayer['progress'];
+  place: number;
+}
+
+export class SnapshotBuffer {
+  private buffer: Snapshot[] = [];
+
+  push(snapshot: Snapshot): void {
+    this.buffer.push(snapshot);
+    const cutoff = snapshot.serverTime - SNAPSHOT_BUFFER_MS;
+    while (this.buffer.length > 2 && this.buffer[0].serverTime < cutoff) {
+      this.buffer.shift();
+    }
+  }
+
+  clear(): void {
+    this.buffer = [];
+  }
+
+  latest(): Snapshot | null {
+    return this.buffer.length > 0 ? this.buffer[this.buffer.length - 1] : null;
+  }
+
+  samplePlayer(playerId: string, estimatedServerNow: number): InterpolatedPlayer | null {
+    if (this.buffer.length === 0) return null;
+    const renderTime = estimatedServerNow - INTERP_DELAY_MS;
+
+    // Find bracketing snapshots [a, b] where a.serverTime <= renderTime <= b.serverTime
+    let a: Snapshot | null = null;
+    let b: Snapshot | null = null;
+    for (let i = 0; i < this.buffer.length; i++) {
+      const snap = this.buffer[i];
+      if (snap.serverTime <= renderTime) {
+        a = snap;
+      } else {
+        b = snap;
+        break;
+      }
+    }
+
+    if (a && b) {
+      const pa = a.players.find((p) => p.id === playerId);
+      const pb = b.players.find((p) => p.id === playerId);
+      if (pa && pb) {
+        const span = Math.max(1, b.serverTime - a.serverTime);
+        const t = Math.max(0, Math.min(1, (renderTime - a.serverTime) / span));
+        return {
+          state: {
+            x: lerp(pa.state.x, pb.state.x, t),
+            z: lerp(pa.state.z, pb.state.z, t),
+            yaw: lerpAngle(pa.state.yaw, pb.state.yaw, t),
+            vx: lerp(pa.state.vx, pb.state.vx, t),
+            vz: lerp(pa.state.vz, pb.state.vz, t),
+            yawRate: lerp(pa.state.yawRate, pb.state.yawRate, t),
+            nitro: lerp(pa.state.nitro, pb.state.nitro, t),
+            nitroCooldown: pb.state.nitroCooldown,
+            boostTimer: pb.state.boostTimer,
+            drifting: pb.state.drifting,
+            trackIndex: pb.state.trackIndex,
+          },
+          progress: pb.progress,
+          place: pb.place,
+        };
+      }
+    }
+
+    // Buffer starvation fallback: bounded extrapolation from latest snapshot
+    const latest = a ?? this.buffer[this.buffer.length - 1];
+    const pl = latest.players.find((p) => p.id === playerId);
+    if (!pl) return null;
+    const extraMs = Math.max(0, Math.min(MAX_EXTRAPOLATION_MS, renderTime - latest.serverTime));
+    const extraS = extraMs / 1000;
+    return {
+      state: {
+        ...pl.state,
+        x: pl.state.x + pl.state.vx * extraS,
+        z: pl.state.z + pl.state.vz * extraS,
+      },
+      progress: pl.progress,
+      place: pl.place,
+    };
+  }
+}
