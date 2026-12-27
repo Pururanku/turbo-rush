@@ -15,6 +15,7 @@ import {
   type TrackId,
   type VehicleColor,
   type VehicleId,
+  type VinylStyle,
 } from '@turbo-rush/shared';
 import type { MinimapDot, NearbyRacer, RaceHudState } from '../../stores/useRaceStore';
 import type { GameController, RenderCarState } from './GameController';
@@ -26,6 +27,7 @@ export interface LocalRaceOptions {
   playerNickname: string;
   playerVehicleId: VehicleId;
   playerColor: VehicleColor;
+  playerVinyl: VinylStyle;
   botCount: number;
   input: KeyboardInput;
   onEvent?: (event: RaceEvent) => void;
@@ -38,6 +40,7 @@ interface EntrantMeta {
   nickname: string;
   vehicleId: VehicleId;
   color: string;
+  vinyl: VinylStyle;
   isBot: boolean;
   laneOffset: number;
   wheelSpin: number;
@@ -71,27 +74,31 @@ export class LocalGameController implements GameController {
 
     this.metas.push({
       id: this.localPlayerId,
-      nickname: opts.playerNickname.trim() || 'Racer',
+      nickname: opts.playerNickname.trim() || 'Driver',
       vehicleId: opts.playerVehicleId,
       color: opts.playerColor,
+      vinyl: opts.playerVinyl,
       isBot: false,
       laneOffset: 0,
       wheelSpin: 0,
       steerAngle: 0,
     });
 
-    const botNames = ['NOVA', 'APEX', 'VOLT'];
+    const botNames = ['KENJI', 'REN', 'HARUTO'];
+    const botVinyls: VinylStyle[] = ['touge-club', 'racing-stripe', 'clean'];
     for (let i = 0; i < Math.min(3, Math.max(0, opts.botCount)); i++) {
       const vehicle = VEHICLE_LIST[(i + 1) % VEHICLE_LIST.length];
-      const color = VEHICLE_COLORS.find((c) => c !== opts.playerColor && !this.metas.some((m) => m.color === c))
-        ?? VEHICLE_COLORS[(i + 1) % VEHICLE_COLORS.length];
+      const color =
+        VEHICLE_COLORS.find((c) => c !== opts.playerColor && !this.metas.some((m) => m.color === c)) ??
+        VEHICLE_COLORS[(i + 1) % VEHICLE_COLORS.length];
       this.metas.push({
         id: `bot_${i}`,
-        nickname: botNames[i] ?? `BOT ${i + 1}`,
+        nickname: botNames[i] ?? `TOUGE ${i + 1}`,
         vehicleId: vehicle.id,
         color,
+        vinyl: botVinyls[i % botVinyls.length],
         isBot: true,
-        laneOffset: (i - 1) * 2.4,
+        laneOffset: (i - 1) * 2.2,
         wheelSpin: 0,
         steerAngle: 0,
       });
@@ -109,7 +116,7 @@ export class LocalGameController implements GameController {
       })),
       'SOLO',
     );
-    this.syncRenderCars(0);
+    this.syncRenderCars();
   }
 
   start(): void {
@@ -142,7 +149,6 @@ export class LocalGameController implements GameController {
       this.opts.onCountdownBeep?.('GO!');
     }
 
-    // Local input
     this.seq += 1;
     const localCar = this.sim.getCarState(this.localPlayerId)!;
     const localFrame = this.autopilot
@@ -150,7 +156,6 @@ export class LocalGameController implements GameController {
       : this.input.sample(this.seq, TICK_DT);
     this.sim.queueInput(this.localPlayerId, localFrame);
 
-    // Bot inputs
     for (const m of this.metas) {
       if (!m.isBot) continue;
       const car = this.sim.getCarState(m.id)!;
@@ -162,15 +167,14 @@ export class LocalGameController implements GameController {
       this.opts.onEvent?.(ev);
     }
 
-    // Update wheel spin & steer angle for visuals
     for (const m of this.metas) {
       const car = this.sim.getCarState(m.id)!;
       const speed = Math.hypot(car.vx, car.vz);
-      m.wheelSpin += speed * TICK_DT * 2.2;
-      m.steerAngle = m.id === this.localPlayerId ? localFrame.steer * 0.45 : car.yawRate * 0.2;
+      m.wheelSpin += speed * TICK_DT * 2.4;
+      m.steerAngle = car.steerInput * 0.42;
     }
 
-    this.syncRenderCars(TICK_DT);
+    this.syncRenderCars();
 
     if (!this.finishedEmitted && this.sim.getProgress(this.localPlayerId)?.finished) {
       this.finishedEmitted = true;
@@ -181,7 +185,7 @@ export class LocalGameController implements GameController {
     }
   };
 
-  private syncRenderCars(_dt: number): void {
+  private syncRenderCars(): void {
     const snap = this.sim.getSnapshot(Date.now());
     this.renderCars = snap.players.map((p) => {
       const meta = this.metas.find((m) => m.id === p.id)!;
@@ -190,6 +194,7 @@ export class LocalGameController implements GameController {
         nickname: meta.nickname,
         vehicleId: meta.vehicleId,
         color: meta.color,
+        vinyl: meta.vinyl,
         isLocal: p.id === this.localPlayerId,
         state: p.state,
         progress: p.progress,
@@ -202,7 +207,7 @@ export class LocalGameController implements GameController {
   }
 
   updateRender(_dt: number): void {
-    // Fixed interval drives sim cleanly even under slow headless WebGL
+    // Fixed interval drives sim steadily regardless of render FPS
   }
 
   getRenderCars(): readonly RenderCarState[] {
@@ -259,8 +264,16 @@ export class LocalGameController implements GameController {
       .sort((a, b) => Math.abs(a.gapM) - Math.abs(b.gapM))
       .slice(0, 3);
 
+    const boosting = local.state.boostTimer > 0 || local.state.nitroCooldown > 0.6;
+    const turboBar = boosting
+      ? 1.45
+      : Math.min(1.05, (speedMs / vehicle.maxSpeed) * 0.95);
+
     return {
       speedKmh: Math.round(speedMs * 3.6),
+      gear: local.state.gear,
+      rpm: local.state.rpm,
+      turboBar,
       place: local.place,
       totalRacers: this.renderCars.length,
       lap: Math.min(this.laps, local.progress.lap + 1),
@@ -269,7 +282,8 @@ export class LocalGameController implements GameController {
       bestLapMs: local.progress.bestLapMs,
       nitroRatio: local.state.nitro / vehicle.nitroCapacity,
       drifting: local.state.drifting,
-      boosting: local.state.boostTimer > 0,
+      braking: local.state.braking,
+      boosting,
       wrongWay: local.progress.wrongWay,
       finished: local.progress.finished,
       countdownLabel,

@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { AVAILABLE_TRACKS, LAPS_RANGE, MIN_PLAYERS, VEHICLE_LIST } from '@turbo-rush/shared';
+import {
+  AVAILABLE_TRACKS,
+  LAPS_RANGE,
+  MIN_PLAYERS,
+  TIME_OF_DAY_OPTIONS,
+  VEHICLE_LIST,
+  type TimeOfDay,
+} from '@turbo-rush/shared';
 import { Button } from '../components/Button';
 import { ColorSwatches } from '../components/ColorSwatches';
 import { ConnectionBadge } from '../components/ConnectionBadge';
@@ -21,7 +28,7 @@ export function Lobby() {
 
   if (!room) {
     return (
-      <div className="flex h-full items-center justify-center bg-[#080B14]">
+      <div className="flex h-full items-center justify-center bg-[#15171B]">
         <Button onClick={() => setScreen('multiplayer')}>Back to Multiplayer</Button>
       </div>
     );
@@ -58,16 +65,30 @@ export function Lobby() {
     });
   };
 
-  const updateLoadout = (vehicleId: typeof room.players[number]['vehicleId'], color: typeof room.players[number]['color']) => {
+  const updateLoadout = (
+    vehicleId: (typeof room.players)[number]['vehicleId'],
+    color: (typeof room.players)[number]['color'],
+  ) => {
     setVehicleId(vehicleId);
     setColor(color);
-    getSocket().emit('player:update', { vehicleId, color }, (res) => {
-      if (res.ok) setRoom(res.data);
-    });
+    getSocket().emit(
+      'player:update',
+      { vehicleId, color, vinyl: me?.vinyl ?? 'two-tone' },
+      (res) => {
+        if (res.ok) setRoom(res.data);
+      },
+    );
   };
 
   const updateLaps = (laps: number) => {
     getSocket().emit('room:settings', { laps }, (res) => {
+      if (!res.ok) setError(res.error.message);
+      else setRoom(res.data);
+    });
+  };
+
+  const updateTimeOfDay = (timeOfDay: TimeOfDay) => {
+    getSocket().emit('room:settings', { timeOfDay }, (res) => {
       if (!res.ok) setError(res.error.message);
       else setRoom(res.data);
     });
@@ -95,18 +116,18 @@ export function Lobby() {
   };
 
   return (
-    <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-[#080B14] p-6">
-      <div className="grid w-full max-w-5xl gap-5 lg:grid-cols-3">
-        {/* Left 2 cols: Room header & players */}
-        <Panel className="space-y-5 lg:col-span-2">
-          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#F5F7FA]/10 pb-4">
+    <div className="flex h-full w-full items-start justify-center overflow-y-auto bg-[#15171B] px-6 py-4">
+      <div className="my-auto grid w-full max-w-5xl gap-4 lg:grid-cols-3">
+        {/* Left 2 cols: Room header & drivers */}
+        <Panel className="touge-accent-bar space-y-4 p-5 lg:col-span-2">
+          <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#F4F0E8]/12 pb-4">
             <div>
-              <div className="text-xs uppercase tracking-widest text-[#F5F7FA]/60">
-                Room Code
+              <div className="text-[11px] uppercase tracking-[0.25em] text-[#E9AA54]">
+                Mountain Pass Room Code
               </div>
               <div className="mt-1 flex items-center gap-3">
                 <span
-                  className="font-display neon-text-cyan text-3xl font-black tracking-[0.25em] text-[#00E5FF]"
+                  className="font-display text-3xl font-black italic tracking-[0.25em] text-[#F4F0E8]"
                   data-testid="lobby-room-code"
                 >
                   {room.code}
@@ -118,7 +139,7 @@ export function Lobby() {
             </div>
             <div className="flex items-center gap-3">
               <span
-                className="font-display rounded-full border border-[#8B5CF6]/50 bg-[#8B5CF6]/15 px-3 py-1 text-[11px] uppercase text-[#C4B5FD]"
+                className="font-display rounded-sm border border-[#E9AA54]/50 bg-[#17243B] px-3 py-1 text-[11px] uppercase text-[#E9AA54]"
                 data-testid="lobby-phase"
               >
                 {room.phase}
@@ -128,47 +149,47 @@ export function Lobby() {
           </div>
 
           <div className="space-y-2.5">
-            <div className="text-xs uppercase tracking-wider text-[#F5F7FA]/65">
-              Drivers ({room.players.length}/{room.settings.maxPlayers})
+            <div className="text-xs uppercase tracking-wider text-[#F4F0E8]/65">
+              Starting Grid ({room.players.length}/{room.settings.maxPlayers})
             </div>
             {room.players.map((p) => (
               <div
                 key={p.id}
-                className={`flex items-center justify-between rounded-xl border px-4 py-3 ${
+                className={`flex items-center justify-between rounded-sm border px-4 py-3 ${
                   p.id === playerId
-                    ? 'border-[#00E5FF]/50 bg-[#00E5FF]/10'
-                    : 'border-[#F5F7FA]/10 bg-[#F5F7FA]/5'
+                    ? 'border-[#D92C32]/65 bg-[#D92C32]/12'
+                    : 'border-[#F4F0E8]/12 bg-[#F4F0E8]/5'
                 }`}
               >
                 <div className="flex items-center gap-3">
                   <span
-                    className="h-4 w-4 rounded-full border border-[#F5F7FA]/40"
+                    className="h-4 w-4 rounded-sm border border-[#F4F0E8]/45"
                     style={{ backgroundColor: p.color }}
                   />
                   <div>
                     <div className="flex items-center gap-2 font-semibold">
                       <span>{p.nickname}</span>
                       {p.isHost && (
-                        <span className="font-display rounded bg-[#FF6B35]/25 px-1.5 py-0.5 text-[10px] uppercase text-[#FF6B35]">
+                        <span className="font-display rounded-sm bg-[#E9AA54] px-1.5 py-0.5 text-[10px] font-bold uppercase text-[#15171B]">
                           HOST
                         </span>
                       )}
                       {!p.connected && (
-                        <span className="rounded bg-slate-600/40 px-1.5 py-0.5 text-[10px] text-slate-300">
+                        <span className="rounded-sm bg-slate-600/40 px-1.5 py-0.5 text-[10px] text-slate-300">
                           OFFLINE
                         </span>
                       )}
                     </div>
-                    <div className="text-xs capitalize text-[#F5F7FA]/60">
+                    <div className="text-xs capitalize text-[#F4F0E8]/65">
                       {p.vehicleId}
                     </div>
                   </div>
                 </div>
                 <span
-                  className={`font-display rounded-full px-3 py-1 text-[11px] font-bold uppercase ${
+                  className={`font-display rounded-sm px-3 py-1 text-[11px] font-bold uppercase ${
                     p.ready
-                      ? 'bg-emerald-500/20 text-emerald-300'
-                      : 'bg-[#F5F7FA]/10 text-[#F5F7FA]/55'
+                      ? 'bg-[#263E34] text-[#F4F0E8] border border-emerald-400/40'
+                      : 'bg-[#F4F0E8]/10 text-[#F4F0E8]/55'
                   }`}
                 >
                   {p.ready ? 'Ready' : 'Waiting'}
@@ -178,9 +199,9 @@ export function Lobby() {
           </div>
 
           {me && (
-            <div className="space-y-3 rounded-xl bg-[#F5F7FA]/5 p-4">
-              <div className="text-xs uppercase tracking-wider text-[#F5F7FA]/70">
-                Your Vehicle &amp; Color
+            <div className="space-y-3 rounded-sm bg-[#F4F0E8]/5 p-4">
+              <div className="text-xs uppercase tracking-wider text-[#F4F0E8]/70">
+                Your Car &amp; Paint
               </div>
               <div className="flex flex-wrap gap-2">
                 {VEHICLE_LIST.map((v) => (
@@ -188,10 +209,10 @@ export function Lobby() {
                     key={v.id}
                     type="button"
                     onClick={() => updateLoadout(v.id, me.color)}
-                    className={`font-display cursor-pointer rounded-lg border px-3 py-1.5 text-xs uppercase ${
+                    className={`font-display cursor-pointer rounded-sm border px-3 py-1.5 text-xs uppercase italic ${
                       me.vehicleId === v.id
-                        ? 'border-[#00E5FF] bg-[#00E5FF]/20 text-[#00E5FF]'
-                        : 'border-[#F5F7FA]/20 text-[#F5F7FA]/75'
+                        ? 'border-[#D92C32] bg-[#D92C32] text-[#F4F0E8]'
+                        : 'border-[#F4F0E8]/20 text-[#F4F0E8]/75'
                     }`}
                   >
                     {v.name}
@@ -206,7 +227,7 @@ export function Lobby() {
           )}
 
           {error && (
-            <div className="rounded-lg border border-[#FF6B35]/50 bg-[#FF6B35]/15 px-3 py-2 text-xs text-[#FF6B35]">
+            <div className="rounded-sm border border-[#D92C32]/65 bg-[#D92C32]/15 px-3 py-2 text-xs text-[#FCA5A5]">
               {error}
             </div>
           )}
@@ -236,28 +257,28 @@ export function Lobby() {
             </div>
           </div>
           {isHost && !canStart && (
-            <p className="text-right text-xs text-[#F5F7FA]/55">
+            <p className="text-right text-xs text-[#F4F0E8]/55">
               {connectedCount < MIN_PLAYERS
-                ? `Need at least ${MIN_PLAYERS} players to start.`
-                : 'Waiting for all connected players to ready up.'}
+                ? `Need at least ${MIN_PLAYERS} drivers to start.`
+                : 'Waiting for all connected drivers to ready up.'}
             </p>
           )}
         </Panel>
 
         {/* Right col: Settings & controls */}
-        <Panel className="space-y-5">
+        <Panel className="space-y-4 p-5">
           <div className="space-y-3">
-            <h2 className="font-display text-sm uppercase tracking-widest text-[#00E5FF]">
-              Match Settings
+            <h2 className="font-display text-sm uppercase italic tracking-widest text-[#E9AA54]">
+              Pass Settings
             </h2>
 
             <div className="space-y-1">
-              <label className="text-xs text-[#F5F7FA]/65">Track</label>
+              <label className="text-xs text-[#F4F0E8]/65">Mountain Course</label>
               <select
                 disabled={!isHost}
                 value={room.settings.trackId}
                 onChange={() => undefined}
-                className="w-full rounded-lg border border-[#F5F7FA]/20 bg-[#080B14] px-3 py-2 text-sm disabled:opacity-60"
+                className="w-full rounded-sm border border-[#F4F0E8]/20 bg-[#0F1115] px-3 py-2 text-sm disabled:opacity-60"
               >
                 {AVAILABLE_TRACKS.map((t) => (
                   <option key={t.id} value={t.id}>
@@ -268,7 +289,28 @@ export function Lobby() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs text-[#F5F7FA]/65">
+              <label className="text-xs text-[#F4F0E8]/65">Time of Day</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {TIME_OF_DAY_OPTIONS.map((tod) => (
+                  <button
+                    key={tod}
+                    type="button"
+                    disabled={!isHost}
+                    onClick={() => updateTimeOfDay(tod)}
+                    className={`font-display cursor-pointer rounded-sm border py-1.5 text-[10px] uppercase disabled:cursor-not-allowed disabled:opacity-50 ${
+                      room.settings.timeOfDay === tod
+                        ? 'border-[#E9AA54] bg-[#E9AA54] font-bold text-[#15171B]'
+                        : 'border-[#F4F0E8]/20 bg-[#0F1115] text-[#F4F0E8]/80'
+                    }`}
+                  >
+                    {tod}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-1">
+              <label className="text-xs text-[#F4F0E8]/65">
                 Laps ({room.settings.laps})
               </label>
               <div className="flex gap-1.5">
@@ -282,10 +324,10 @@ export function Lobby() {
                     disabled={!isHost}
                     data-testid={`laps-btn-${n}`}
                     onClick={() => updateLaps(n)}
-                    className={`font-display flex-1 cursor-pointer rounded-lg border py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50 ${
+                    className={`font-display flex-1 cursor-pointer rounded-sm border py-1.5 text-xs font-bold disabled:cursor-not-allowed disabled:opacity-50 ${
                       room.settings.laps === n
-                        ? 'border-[#00E5FF] bg-[#00E5FF] text-[#080B14]'
-                        : 'border-[#F5F7FA]/20 bg-[#080B14] text-[#F5F7FA]/80'
+                        ? 'border-[#D92C32] bg-[#D92C32] text-[#F4F0E8]'
+                        : 'border-[#F4F0E8]/20 bg-[#0F1115] text-[#F4F0E8]/80'
                     }`}
                   >
                     {n}
@@ -295,26 +337,26 @@ export function Lobby() {
             </div>
 
             <div className="space-y-1">
-              <label className="text-xs text-[#F5F7FA]/65">
-                Max Players ({room.settings.maxPlayers})
+              <label className="text-xs text-[#F4F0E8]/65">
+                Max Drivers ({room.settings.maxPlayers})
               </label>
               <select
                 disabled={!isHost}
                 value={room.settings.maxPlayers}
                 onChange={(e) => updateMaxPlayers(Number(e.target.value))}
-                className="w-full rounded-lg border border-[#F5F7FA]/20 bg-[#080B14] px-3 py-2 text-sm disabled:opacity-60"
+                className="w-full rounded-sm border border-[#F4F0E8]/20 bg-[#0F1115] px-3 py-2 text-sm disabled:opacity-60"
               >
                 {[2, 3, 4, 5, 6].map((n) => (
                   <option key={n} value={n}>
-                    {n} Players
+                    {n} Drivers
                   </option>
                 ))}
               </select>
             </div>
           </div>
 
-          <div className="space-y-2 border-t border-[#F5F7FA]/10 pt-4">
-            <h3 className="font-display text-xs uppercase tracking-widest text-[#8B5CF6]">
+          <div className="space-y-2 border-t border-[#F4F0E8]/12 pt-4">
+            <h3 className="font-display text-xs uppercase tracking-widest text-[#E9AA54]">
               Controls
             </h3>
             <ControlsTable compact />

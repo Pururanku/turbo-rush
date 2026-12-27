@@ -50,7 +50,7 @@ export function App() {
     };
     const onRaceLoad = (payload: RaceLoadPayload) => {
       setRaceMode('multiplayer');
-      setActiveRaceConfig(payload.trackId, payload.laps);
+      setActiveRaceConfig(payload.trackId, payload.laps, payload.timeOfDay);
       setScreen('race');
     };
 

@@ -1,3 +1,4 @@
+import { TIME_OF_DAY_OPTIONS, type TimeOfDay } from '@turbo-rush/shared';
 import { Button } from '../components/Button';
 import { Panel } from '../components/Panel';
 import { useAppStore } from '../stores/useAppStore';
@@ -8,117 +9,224 @@ export function SettingsPage() {
   const s = useSettingsStore();
 
   return (
-    <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-[#080B14] p-6">
-      <Panel className="w-full max-w-xl space-y-6">
+    <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-[#15171B] p-6">
+      <Panel className="touge-accent-bar w-full max-w-2xl space-y-5">
         <div className="flex items-center justify-between">
-          <h1 className="font-display neon-text-cyan text-3xl font-black text-[#00E5FF]">
-            Settings
+          <h1 className="font-display text-3xl font-black italic text-[#F4F0E8]">
+            SETTINGS
           </h1>
           <Button variant="ghost" size="sm" onClick={() => setScreen('menu')}>
             Back
           </Button>
         </div>
 
-        <div className="space-y-4 text-sm">
-          <div>
-            <div className="mb-2 text-xs uppercase tracking-wider text-[#F5F7FA]/70">
-              Graphics Quality
+        <div className="grid gap-4 text-sm md:grid-cols-2">
+          {/* Graphics Preset & Individual Toggles */}
+          <div className="space-y-3 rounded-sm bg-[#F4F0E8]/5 p-4">
+            <div className="text-xs font-semibold uppercase tracking-wider text-[#E9AA54]">
+              Graphics Preset
             </div>
-            <div className="grid grid-cols-3 gap-2">
-              {(['low', 'medium', 'high'] as GraphicsPreset[]).map((p) => (
+            <div className="grid grid-cols-4 gap-1.5">
+              {(['low', 'medium', 'high', 'ultra'] as GraphicsPreset[]).map((p) => (
                 <button
                   key={p}
                   type="button"
-                  onClick={() => s.updateSettings({ graphicsPreset: p })}
-                  className={`font-display cursor-pointer rounded-lg border py-2 text-xs uppercase transition-all ${
+                  onClick={() => s.applyPreset(p)}
+                  className={`font-display cursor-pointer rounded-sm border py-1.5 text-[11px] uppercase transition-all ${
                     s.graphicsPreset === p
-                      ? 'border-[#00E5FF] bg-[#00E5FF] font-bold text-[#080B14]'
-                      : 'border-[#F5F7FA]/20 bg-[#F5F7FA]/5 text-[#F5F7FA]/80'
+                      ? 'border-[#D92C32] bg-[#D92C32] font-bold text-[#F4F0E8]'
+                      : 'border-[#F4F0E8]/20 bg-[#15171B] text-[#F4F0E8]/80'
                   }`}
                 >
                   {p}
                 </button>
               ))}
             </div>
-            <p className="mt-1.5 text-xs text-[#F5F7FA]/55">
-              Low disables bloom, speed lines, and dynamic cones for maximum compatibility.
-            </p>
+
+            <div className="space-y-2 pt-1 text-xs">
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Anime Toon Outlines</span>
+                <input
+                  type="checkbox"
+                  checked={s.toonOutlines}
+                  onChange={(e) => s.updateSettings({ toonOutlines: e.target.checked })}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Dynamic Shadows</span>
+                <input
+                  type="checkbox"
+                  checked={s.shadowsEnabled}
+                  onChange={(e) => s.updateSettings({ shadowsEnabled: e.target.checked })}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Atmospheric Mountain Fog</span>
+                <input
+                  type="checkbox"
+                  checked={s.fogEnabled}
+                  onChange={(e) => s.updateSettings({ fogEnabled: e.target.checked })}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Real-Time Local Headlight Spot</span>
+                <input
+                  type="checkbox"
+                  checked={s.headlightQuality === 'high'}
+                  onChange={(e) =>
+                    s.updateSettings({ headlightQuality: e.target.checked ? 'high' : 'low' })
+                  }
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Drift Smoke &amp; Skid Marks</span>
+                <input
+                  type="checkbox"
+                  checked={s.particlesEnabled}
+                  onChange={(e) => s.updateSettings({ particlesEnabled: e.target.checked })}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Cinematic Bloom &amp; Grading</span>
+                <input
+                  type="checkbox"
+                  checked={s.postProcessingEnabled}
+                  onChange={(e) => s.updateSettings({ postProcessingEnabled: e.target.checked })}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Anime Speed Lines</span>
+                <input
+                  type="checkbox"
+                  checked={s.speedLinesEnabled}
+                  onChange={(e) => s.updateSettings({ speedLinesEnabled: e.target.checked })}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Reduced Motion</span>
+                <input
+                  type="checkbox"
+                  checked={s.reducedMotion}
+                  onChange={(e) => s.updateSettings({ reducedMotion: e.target.checked })}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Telemetry Overlay (F3)</span>
+                <input
+                  type="checkbox"
+                  checked={s.showDevOverlay}
+                  onChange={(e) => s.updateSettings({ showDevOverlay: e.target.checked })}
+                />
+              </label>
+            </div>
           </div>
 
-          <label className="flex cursor-pointer items-center justify-between rounded-lg bg-[#F5F7FA]/5 px-4 py-3">
-            <span>Reduced Motion (fixed FOV, no speed lines)</span>
-            <input
-              type="checkbox"
-              checked={s.reducedMotion}
-              onChange={(e) => s.updateSettings({ reducedMotion: e.target.checked })}
-            />
-          </label>
+          {/* Solo Atmosphere, Camera & Audio */}
+          <div className="space-y-4 rounded-sm bg-[#F4F0E8]/5 p-4">
+            <div className="space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#E9AA54]">
+                Solo Time of Day
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {TIME_OF_DAY_OPTIONS.map((tod: TimeOfDay) => (
+                  <button
+                    key={tod}
+                    type="button"
+                    onClick={() => s.updateSettings({ timeOfDay: tod })}
+                    className={`font-display cursor-pointer rounded-sm border py-1.5 text-[10px] uppercase ${
+                      s.timeOfDay === tod
+                        ? 'border-[#E9AA54] bg-[#E9AA54] font-bold text-[#15171B]'
+                        : 'border-[#F4F0E8]/20 bg-[#15171B] text-[#F4F0E8]/80'
+                    }`}
+                  >
+                    {tod}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-          <label className="flex cursor-pointer items-center justify-between rounded-lg bg-[#F5F7FA]/5 px-4 py-3">
-            <span>Show Developer Metrics Overlay (F3)</span>
-            <input
-              type="checkbox"
-              checked={s.showDevOverlay}
-              onChange={(e) => s.updateSettings({ showDevOverlay: e.target.checked })}
-            />
-          </label>
+            <div className="space-y-2 text-xs">
+              <label className="flex items-center justify-between gap-2">
+                <span>Chase Camera Distance ({s.chaseDistance.toFixed(2)}×)</span>
+                <input
+                  type="range"
+                  min={0.85}
+                  max={1.25}
+                  step={0.05}
+                  value={s.chaseDistance}
+                  onChange={(e) => s.updateSettings({ chaseDistance: Number(e.target.value) })}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2">
+                <span>Forest Density ({Math.round(s.vegetationDensity * 100)}%)</span>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={1.25}
+                  step={0.15}
+                  value={s.vegetationDensity}
+                  onChange={(e) => s.updateSettings({ vegetationDensity: Number(e.target.value) })}
+                />
+              </label>
+            </div>
 
-          <div className="space-y-3 rounded-xl bg-[#F5F7FA]/5 p-4">
-            <div className="text-xs uppercase tracking-wider text-[#F5F7FA]/70">Audio</div>
-            <label className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-2">
+            <div className="space-y-2.5 border-t border-[#F4F0E8]/12 pt-3 text-xs">
+              <div className="font-semibold uppercase tracking-wider text-[#E9AA54]">Audio</div>
+              <label className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={s.musicEnabled}
+                    onChange={(e) => s.updateSettings({ musicEnabled: e.target.checked })}
+                  />
+                  Eurobeat Synth
+                </span>
                 <input
-                  type="checkbox"
-                  checked={s.musicEnabled}
-                  onChange={(e) => s.updateSettings({ musicEnabled: e.target.checked })}
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={s.musicVolume}
+                  onChange={(e) => s.updateSettings({ musicVolume: Number(e.target.value) })}
                 />
-                Music
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={s.musicVolume}
-                onChange={(e) => s.updateSettings({ musicVolume: Number(e.target.value) })}
-              />
-            </label>
-            <label className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-2">
+              </label>
+              <label className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={s.engineEnabled}
+                    onChange={(e) => s.updateSettings({ engineEnabled: e.target.checked })}
+                  />
+                  Engine &amp; Exhaust
+                </span>
                 <input
-                  type="checkbox"
-                  checked={s.engineEnabled}
-                  onChange={(e) => s.updateSettings({ engineEnabled: e.target.checked })}
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={s.engineVolume}
+                  onChange={(e) => s.updateSettings({ engineVolume: Number(e.target.value) })}
                 />
-                Engine
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={s.engineVolume}
-                onChange={(e) => s.updateSettings({ engineVolume: Number(e.target.value) })}
-              />
-            </label>
-            <label className="flex items-center justify-between gap-3">
-              <span className="flex items-center gap-2">
+              </label>
+              <label className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={s.sfxEnabled}
+                    onChange={(e) => s.updateSettings({ sfxEnabled: e.target.checked })}
+                  />
+                  Tires &amp; SFX
+                </span>
                 <input
-                  type="checkbox"
-                  checked={s.sfxEnabled}
-                  onChange={(e) => s.updateSettings({ sfxEnabled: e.target.checked })}
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={s.sfxVolume}
+                  onChange={(e) => s.updateSettings({ sfxVolume: Number(e.target.value) })}
                 />
-                Sound Effects
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={1}
-                step={0.05}
-                value={s.sfxVolume}
-                onChange={(e) => s.updateSettings({ sfxVolume: Number(e.target.value) })}
-              />
-            </label>
+              </label>
+            </div>
           </div>
         </div>
       </Panel>

@@ -7,11 +7,11 @@ export function HowToPlay() {
   const setScreen = useAppStore((s) => s.setScreen);
 
   return (
-    <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-[#080B14] p-6">
-      <Panel className="w-full max-w-2xl space-y-6">
+    <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-[#15171B] p-6">
+      <Panel className="touge-accent-bar w-full max-w-2xl space-y-6">
         <div className="flex items-center justify-between">
-          <h1 className="font-display neon-text-cyan text-3xl font-black text-[#00E5FF]">
-            How to Play
+          <h1 className="font-display text-3xl font-black italic text-[#F4F0E8]">
+            HOW TO <span className="text-[#D92C32]">DRIVE</span>
           </h1>
           <Button variant="ghost" size="sm" onClick={() => setScreen('menu')}>
             Back
@@ -20,23 +20,23 @@ export function HowToPlay() {
 
         <ControlsTable />
 
-        <div className="grid gap-3 text-sm text-[#F5F7FA]/80 sm:grid-cols-2">
-          <div className="rounded-xl bg-[#F5F7FA]/5 p-4">
-            <h2 className="font-display text-xs uppercase tracking-wider text-[#00E5FF]">
-              Checkpoints &amp; Laps
+        <div className="grid gap-3 text-sm text-[#F4F0E8]/80 sm:grid-cols-2">
+          <div className="rounded-sm bg-[#F4F0E8]/6 p-4">
+            <h2 className="font-display text-xs uppercase tracking-wider text-[#E9AA54]">
+              Mountain Sectors &amp; Laps
             </h2>
             <p className="mt-2">
-              Pass all 8 glowing gates in sequence. The next active gate pulses bright cyan.
-              Skipping gates or crossing backward will not count.
+              Clear all 8 timing sectors along Kuroyama Mountain Pass in sequence. Follow the amber
+              compass arrow and corner chevron signs through tight hairpins.
             </p>
           </div>
-          <div className="rounded-xl bg-[#F5F7FA]/5 p-4">
-            <h2 className="font-display text-xs uppercase tracking-wider text-[#FF6B35]">
-              Nitro &amp; Drift
+          <div className="rounded-sm bg-[#F4F0E8]/6 p-4">
+            <h2 className="font-display text-xs uppercase tracking-wider text-[#D92C32]">
+              Touge Drifting &amp; Turbo Boost
             </h2>
             <p className="mt-2">
-              Hold <strong className="text-[#F5F7FA]">Space</strong> while turning to drift and
-              recharge nitro twice as fast. Hit orange chevron boost pads for instant speed.
+              Tap <strong className="text-[#F4F0E8]">Space</strong> entering hairpins to kick the
+              tail out, countersteer smoothly, and build turbo boost reserve twice as fast.
             </p>
           </div>
         </div>

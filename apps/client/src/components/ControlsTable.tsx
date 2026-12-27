@@ -1,14 +1,14 @@
 const CONTROLS = [
-  ['W / ↑', 'Accelerate'],
+  ['W / ↑', 'Throttle'],
   ['S / ↓', 'Brake / Reverse'],
   ['A / ←', 'Steer Left'],
   ['D / →', 'Steer Right'],
   ['Space', 'Handbrake / Drift'],
-  ['Shift', 'Nitro Boost'],
-  ['R', 'Reset Vehicle'],
-  ['C', 'Change Camera'],
+  ['Shift', 'Turbo Boost'],
+  ['R', 'Reset Car'],
+  ['C', 'Cycle Camera'],
   ['Esc', 'Pause / Settings'],
-  ['F3', 'Developer Metrics'],
+  ['F3', 'Telemetry Overlay'],
 ] as const;
 
 export function ControlsTable({ compact = false }: { compact?: boolean }) {
@@ -17,12 +17,12 @@ export function ControlsTable({ compact = false }: { compact?: boolean }) {
       {CONTROLS.map(([key, action]) => (
         <div
           key={key}
-          className="flex items-center justify-between gap-2 rounded-lg bg-[#F5F7FA]/5 px-3 py-1.5"
+          className="flex items-center justify-between gap-2 rounded-sm bg-[#F4F0E8]/6 px-3 py-1.5"
         >
-          <kbd className="font-display shrink-0 whitespace-nowrap rounded border border-[#00E5FF]/40 bg-[#080B14] px-2 py-0.5 text-[11px] font-semibold text-[#00E5FF]">
+          <kbd className="font-display shrink-0 whitespace-nowrap rounded-sm border border-[#E9AA54]/45 bg-[#15171B] px-2 py-0.5 text-[11px] font-semibold text-[#E9AA54]">
             {key}
           </kbd>
-          <span className="truncate text-[#F5F7FA]/85">{action}</span>
+          <span className="truncate text-[#F4F0E8]/85">{action}</span>
         </div>
       ))}
     </div>

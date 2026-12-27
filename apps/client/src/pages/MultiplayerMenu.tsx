@@ -10,6 +10,7 @@ export function MultiplayerMenu() {
   const nickname = useAppStore((s) => s.nickname);
   const vehicleId = useAppStore((s) => s.vehicleId);
   const color = useAppStore((s) => s.color);
+  const vinyl = useAppStore((s) => s.vinyl);
   const connectionStatus = useAppStore((s) => s.connectionStatus);
   const setNickname = useAppStore((s) => s.setNickname);
   const setRoom = useAppStore((s) => s.setRoom);
@@ -32,13 +33,13 @@ export function MultiplayerMenu() {
 
   const handleCreate = () => {
     if (!validNick) {
-      setError('Enter a nickname (2–16 letters, numbers, spaces, _.-).');
+      setError('Enter a driver name (2–16 letters, numbers, spaces, _.-).');
       return;
     }
     setBusy(true);
     setError(null);
     const socket = ensureConnected();
-    socket.emit('room:create', { nickname: validNick, vehicleId, color }, (res) => {
+    socket.emit('room:create', { nickname: validNick, vehicleId, color, vinyl }, (res) => {
       setBusy(false);
       if (!res.ok) {
         setError(res.error.message);
@@ -53,7 +54,7 @@ export function MultiplayerMenu() {
 
   const handleJoin = () => {
     if (!validNick) {
-      setError('Enter a nickname (2–16 letters, numbers, spaces, _.-).');
+      setError('Enter a driver name (2–16 letters, numbers, spaces, _.-).');
       return;
     }
     if (!validCode) {
@@ -65,7 +66,7 @@ export function MultiplayerMenu() {
     const socket = ensureConnected();
     socket.emit(
       'room:join',
-      { code: validCode, nickname: validNick, vehicleId, color },
+      { code: validCode, nickname: validNick, vehicleId, color, vinyl },
       (res) => {
         setBusy(false);
         if (!res.ok) {
@@ -81,14 +82,14 @@ export function MultiplayerMenu() {
   };
 
   return (
-    <div className="flex h-full w-full items-center justify-center bg-[#080B14] p-6">
-      <Panel className="w-full max-w-md space-y-6">
+    <div className="flex h-full w-full items-center justify-center bg-[#15171B] p-6">
+      <Panel className="touge-accent-bar w-full max-w-md space-y-6">
         <div className="flex items-center justify-between">
           <div>
-            <p className="font-display text-xs uppercase tracking-[0.25em] text-[#8B5CF6]">
-              Online Lobby
+            <p className="font-display text-[11px] uppercase tracking-[0.25em] text-[#E9AA54]">
+              黒山峠 · Touge Lobby
             </p>
-            <h1 className="font-display neon-text-cyan text-2xl font-black text-[#00E5FF]">
+            <h1 className="font-display text-2xl font-black italic text-[#F4F0E8]">
               Multiplayer
             </h1>
           </div>
@@ -96,8 +97,8 @@ export function MultiplayerMenu() {
         </div>
 
         <div className="space-y-2">
-          <label htmlFor="nick-input" className="block text-xs uppercase tracking-wider text-[#F5F7FA]/75">
-            Player Nickname
+          <label htmlFor="nick-input" className="block text-xs uppercase tracking-wider text-[#F4F0E8]/75">
+            Driver Nickname
           </label>
           <input
             id="nick-input"
@@ -106,8 +107,8 @@ export function MultiplayerMenu() {
             maxLength={16}
             value={nickname}
             onChange={(e) => setNickname(e.target.value)}
-            placeholder="e.g. TurboAce"
-            className="w-full rounded-lg border border-[#F5F7FA]/20 bg-[#080B14] px-4 py-2.5 text-sm text-[#F5F7FA] focus:border-[#00E5FF] focus:outline-none"
+            placeholder="e.g. Takumi86"
+            className="w-full rounded-sm border border-[#F4F0E8]/22 bg-[#0F1115] px-4 py-2.5 text-sm text-[#F4F0E8] focus:border-[#E9AA54] focus:outline-none"
           />
         </div>
 
@@ -123,13 +124,13 @@ export function MultiplayerMenu() {
         </Button>
 
         <div className="relative flex items-center py-1">
-          <div className="flex-grow border-t border-[#F5F7FA]/15" />
-          <span className="mx-3 text-xs uppercase tracking-widest text-[#F5F7FA]/50">or</span>
-          <div className="flex-grow border-t border-[#F5F7FA]/15" />
+          <div className="flex-grow border-t border-[#F4F0E8]/15" />
+          <span className="mx-3 text-xs uppercase tracking-widest text-[#F4F0E8]/50">or</span>
+          <div className="flex-grow border-t border-[#F4F0E8]/15" />
         </div>
 
         <div className="space-y-3">
-          <label htmlFor="code-input" className="block text-xs uppercase tracking-wider text-[#F5F7FA]/75">
+          <label htmlFor="code-input" className="block text-xs uppercase tracking-wider text-[#F4F0E8]/75">
             Join With Room Code
           </label>
           <div className="flex gap-2">
@@ -141,7 +142,7 @@ export function MultiplayerMenu() {
               value={roomCode}
               onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
               placeholder="ABC234"
-              className="font-display w-full rounded-lg border border-[#F5F7FA]/20 bg-[#080B14] px-4 py-2.5 text-center text-base font-bold uppercase tracking-[0.25em] text-[#00E5FF] focus:border-[#00E5FF] focus:outline-none"
+              className="font-display w-full rounded-sm border border-[#F4F0E8]/22 bg-[#0F1115] px-4 py-2.5 text-center text-base font-bold uppercase tracking-[0.25em] text-[#E9AA54] focus:border-[#E9AA54] focus:outline-none"
             />
             <Button
               variant="secondary"
@@ -157,7 +158,7 @@ export function MultiplayerMenu() {
         {error && (
           <div
             role="alert"
-            className="rounded-lg border border-[#FF6B35]/50 bg-[#FF6B35]/15 px-3 py-2 text-xs text-[#FF6B35]"
+            className="rounded-sm border border-[#D92C32]/65 bg-[#D92C32]/15 px-3 py-2 text-xs text-[#FCA5A5]"
             data-testid="mp-error"
           >
             {error}

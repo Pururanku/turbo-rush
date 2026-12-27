@@ -18,19 +18,23 @@ export interface NearbyRacer {
 
 export interface RaceHudState {
   speedKmh: number;
+  gear: number; // 0 = R, 1..5
+  rpm: number; // 1000..8500
+  turboBar: number; // 0..1.6 BAR boost gauge
   place: number;
   totalRacers: number;
   lap: number; // 1-based display lap
   totalLaps: number;
   raceTimeMs: number;
   bestLapMs: number | null;
-  nitroRatio: number; // 0..1
+  nitroRatio: number; // 0..1 turbo reserve
   drifting: boolean;
+  braking: boolean;
   boosting: boolean;
   wrongWay: boolean;
   finished: boolean;
-  countdownLabel: string | null; // '3' | '2' | '1' | 'GO!' | null
-  checkpointAngleRad: number; // relative to car forward (0 = straight ahead)
+  countdownLabel: string | null;
+  checkpointAngleRad: number;
   minimapDots: MinimapDot[];
   nearby: NearbyRacer[];
   phaseLabel: string;
@@ -50,6 +54,9 @@ interface RaceStore extends RaceHudState {
 
 const INITIAL_HUD: RaceHudState = {
   speedKmh: 0,
+  gear: 1,
+  rpm: 1100,
+  turboBar: 0,
   place: 1,
   totalRacers: 1,
   lap: 1,
@@ -58,6 +65,7 @@ const INITIAL_HUD: RaceHudState = {
   bestLapMs: null,
   nitroRatio: 1,
   drifting: false,
+  braking: false,
   boosting: false,
   wrongWay: false,
   finished: false,

@@ -19,9 +19,9 @@ export function Minimap({ track }: { track: BuiltTrack }) {
     const pad = 32;
     const spanX = Math.max(1, maxX - minX);
     const spanZ = Math.max(1, maxZ - minZ);
-    const scale = Math.min((150 - pad) / spanX, (120 - pad) / spanZ);
-    const ox = (150 - spanX * scale) / 2;
-    const oz = (120 - spanZ * scale) / 2;
+    const scale = Math.min((156 - pad) / spanX, (124 - pad) / spanZ);
+    const ox = (156 - spanX * scale) / 2;
+    const oz = (124 - spanZ * scale) / 2;
     const toX = (x: number) => ox + (x - minX) * scale;
     const toZ = (z: number) => oz + (z - minZ) * scale;
 
@@ -34,19 +34,19 @@ export function Minimap({ track }: { track: BuiltTrack }) {
   }, [track]);
 
   return (
-    <div className="glass-panel rounded-xl p-2">
-      <svg width={150} height={120} viewBox="0 0 150 120" className="block">
+    <div className="touge-panel rounded-sm p-2">
+      <svg width={156} height={124} viewBox="0 0 156 124" className="block">
         <polygon
           points={pointsAttr}
           fill="none"
-          stroke="rgba(245,247,250,0.22)"
+          stroke="rgba(244,240,232,0.22)"
           strokeWidth={6}
           strokeLinejoin="round"
         />
         <polygon
           points={pointsAttr}
           fill="none"
-          stroke="rgba(0,229,255,0.65)"
+          stroke="#E9AA54"
           strokeWidth={2}
           strokeLinejoin="round"
         />
@@ -56,9 +56,9 @@ export function Minimap({ track }: { track: BuiltTrack }) {
             cx={mapX(d.x)}
             cy={mapZ(d.z)}
             r={d.isLocal ? 5 : 3.5}
-            fill={d.color}
-            stroke={d.isLocal ? '#F5F7FA' : 'none'}
-            strokeWidth={d.isLocal ? 1.5 : 0}
+            fill={d.isLocal ? '#D92C32' : d.color}
+            stroke="#F4F0E8"
+            strokeWidth={d.isLocal ? 1.5 : 0.8}
           />
         ))}
       </svg>

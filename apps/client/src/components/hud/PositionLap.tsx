@@ -7,19 +7,23 @@ export function PositionLap() {
   const totalLaps = useRaceStore((s) => s.totalLaps);
 
   return (
-    <div className="flex items-stretch gap-3">
-      <div className="glass-panel rounded-xl px-4 py-2 text-center">
-        <div className="text-[10px] uppercase tracking-widest text-[#F5F7FA]/60">POS</div>
-        <div className="font-display text-3xl font-black text-[#00E5FF]" data-testid="hud-pos">
+    <div className="flex items-stretch gap-2.5">
+      <div className="touge-panel touge-accent-bar rounded-sm px-4 py-2 text-center">
+        <div className="text-[10px] font-semibold uppercase tracking-widest text-[#E9AA54]">
+          POS
+        </div>
+        <div className="font-display text-3xl font-black italic text-[#F4F0E8]" data-testid="hud-pos">
           {place}
-          <span className="text-base font-semibold text-[#F5F7FA]/60">/{totalRacers}</span>
+          <span className="text-sm font-semibold not-italic text-[#F4F0E8]/55">/{totalRacers}</span>
         </div>
       </div>
-      <div className="glass-panel rounded-xl px-4 py-2 text-center">
-        <div className="text-[10px] uppercase tracking-widest text-[#F5F7FA]/60">LAP</div>
-        <div className="font-display text-3xl font-black text-[#F5F7FA]" data-testid="hud-lap">
+      <div className="touge-panel rounded-sm px-4 py-2 text-center">
+        <div className="text-[10px] font-semibold uppercase tracking-widest text-[#F4F0E8]/60">
+          LAP
+        </div>
+        <div className="font-display text-3xl font-black italic text-[#F4F0E8]" data-testid="hud-lap">
           {lap}
-          <span className="text-base font-semibold text-[#F5F7FA]/60">/{totalLaps}</span>
+          <span className="text-sm font-semibold not-italic text-[#F4F0E8]/55">/{totalLaps}</span>
         </div>
       </div>
     </div>

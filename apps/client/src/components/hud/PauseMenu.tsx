@@ -11,6 +11,7 @@ interface PauseMenuProps {
 
 export function PauseMenu({ onResume, onReset, onLeave }: PauseMenuProps) {
   const preset = useSettingsStore((s) => s.graphicsPreset);
+  const applyPreset = useSettingsStore((s) => s.applyPreset);
   const reducedMotion = useSettingsStore((s) => s.reducedMotion);
   const sfxEnabled = useSettingsStore((s) => s.sfxEnabled);
   const engineEnabled = useSettingsStore((s) => s.engineEnabled);
@@ -18,23 +19,25 @@ export function PauseMenu({ onResume, onReset, onLeave }: PauseMenuProps) {
   const updateSettings = useSettingsStore((s) => s.updateSettings);
 
   return (
-    <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-[#080B14]/70 p-6 backdrop-blur-sm">
+    <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-[#15171B]/75 p-6 backdrop-blur-sm">
       <Panel className="w-full max-w-lg space-y-5">
-        <h2 className="font-display text-2xl font-bold text-[#00E5FF]">Paused</h2>
+        <h2 className="font-display text-2xl font-black italic text-[#F4F0E8]">
+          PAUSED <span className="text-[#D92C32]">/ SETTINGS</span>
+        </h2>
 
         <div className="space-y-3 text-sm">
           <div className="flex items-center justify-between">
-            <span className="text-[#F5F7FA]/80">Graphics</span>
+            <span className="text-[#F4F0E8]/80">Graphics Preset</span>
             <div className="flex gap-1.5">
-              {(['low', 'medium', 'high'] as GraphicsPreset[]).map((p) => (
+              {(['low', 'medium', 'high', 'ultra'] as GraphicsPreset[]).map((p) => (
                 <button
                   key={p}
                   type="button"
-                  onClick={() => updateSettings({ graphicsPreset: p })}
-                  className={`font-display cursor-pointer rounded px-2.5 py-1 text-xs uppercase ${
+                  onClick={() => applyPreset(p)}
+                  className={`font-display cursor-pointer rounded-sm px-2.5 py-1 text-xs uppercase ${
                     preset === p
-                      ? 'bg-[#00E5FF] font-bold text-[#080B14]'
-                      : 'bg-[#F5F7FA]/10 text-[#F5F7FA]/80'
+                      ? 'bg-[#D92C32] font-bold text-[#F4F0E8]'
+                      : 'bg-[#F4F0E8]/10 text-[#F4F0E8]/80'
                   }`}
                 >
                   {p}
@@ -74,7 +77,7 @@ export function PauseMenu({ onResume, onReset, onLeave }: PauseMenuProps) {
                 checked={musicEnabled}
                 onChange={(e) => updateSettings({ musicEnabled: e.target.checked })}
               />
-              Music
+              Eurobeat Music
             </label>
           </div>
         </div>
@@ -86,7 +89,7 @@ export function PauseMenu({ onResume, onReset, onLeave }: PauseMenuProps) {
             Reset Car
           </Button>
           <Button variant="danger" onClick={onLeave}>
-            Leave Race
+            Leave Pass
           </Button>
           <Button variant="primary" onClick={onResume}>
             Resume

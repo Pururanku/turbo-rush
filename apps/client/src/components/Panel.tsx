@@ -7,7 +7,7 @@ interface PanelProps extends HTMLAttributes<HTMLDivElement> {
 
 export function Panel({ children, className = '', ...props }: PanelProps) {
   return (
-    <div className={`glass-panel rounded-2xl p-6 ${className}`} {...props}>
+    <div className={`touge-panel rounded-md p-6 ${className}`} {...props}>
       {children}
     </div>
   );

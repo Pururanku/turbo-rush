@@ -1,0 +1,73 @@
+import { useMemo, useRef } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { InstancedMesh, Object3D } from 'three';
+import type { GameController } from '../systems/GameController';
+
+const MAX_MARKS = 360;
+
+/** Persistent pooled rubber skid marks stamped onto asphalt during drifts & hard braking */
+export function SkidMarks({
+  controller,
+  enabled = true,
+}: {
+  controller: GameController;
+  enabled?: boolean;
+}) {
+  const meshRef = useRef<InstancedMesh>(null);
+  const cursor = useRef(0);
+  const dummy = useMemo(() => new Object3D(), []);
+  const initDone = useRef(false);
+
+  useFrame(() => {
+    const mesh = meshRef.current;
+    if (!mesh || !enabled) return;
+
+    if (!initDone.current) {
+      initDone.current = true;
+      dummy.position.set(0, -100, 0);
+      dummy.scale.set(0.001, 0.001, 0.001);
+      dummy.updateMatrix();
+      for (let i = 0; i < MAX_MARKS; i++) {
+        mesh.setMatrixAt(i, dummy.matrix);
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    let dirty = false;
+    for (const c of controller.getRenderCars()) {
+      const speed = Math.hypot(c.state.vx, c.state.vz);
+      if (!c.state.drifting && !(c.state.braking && speed > 22)) continue;
+
+      const fx = Math.sin(c.state.yaw);
+      const fz = Math.cos(c.state.yaw);
+      const rx = -fz;
+      const rz = fx;
+      const travelYaw = Math.atan2(c.state.vx, c.state.vz);
+
+      for (const side of [-0.76, 0.76]) {
+        const idx = cursor.current % MAX_MARKS;
+        cursor.current += 1;
+        dummy.position.set(
+          c.state.x - fx * 1.3 + rx * side,
+          0.025,
+          c.state.z - fz * 1.3 + rz * side,
+        );
+        dummy.rotation.set(-Math.PI / 2, 0, travelYaw);
+        dummy.scale.set(0.28, 1.35, 1);
+        dummy.updateMatrix();
+        mesh.setMatrixAt(idx, dummy.matrix);
+        dirty = true;
+      }
+    }
+    if (dirty) mesh.instanceMatrix.needsUpdate = true;
+  });
+
+  if (!enabled) return null;
+
+  return (
+    <instancedMesh ref={meshRef} args={[undefined, undefined, MAX_MARKS]} frustumCulled={false}>
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial color="#0D0E12" transparent opacity={0.55} depthWrite={false} />
+    </instancedMesh>
+  );
+}

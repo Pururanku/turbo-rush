@@ -1,22 +1,25 @@
 import { useRef } from 'react';
 import { useFrame, useThree } from '@react-three/fiber';
-import { Bloom, ChromaticAberration, EffectComposer } from '@react-three/postprocessing';
-import { Vector2 } from 'three';
+import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
 import type { GameController } from '../systems/GameController';
-import { useSettingsStore, type GraphicsPreset } from '../../stores/useSettingsStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 
 interface EffectsProps {
   controller: GameController;
-  preset: GraphicsPreset;
   onPerfSample?: (fps: number, drawCalls: number, triangles: number) => void;
 }
 
-export function Effects({ controller, preset, onPerfSample }: EffectsProps) {
+/**
+ * Controlled anime film post-processing:
+ * - High-threshold selective bloom so only headlights, taillights, streetlamps & flames glow softly
+ * - Subtle cinematic vignette for nighttime mountain depth
+ */
+export function Effects({ onPerfSample }: EffectsProps) {
   const { gl } = useThree();
-  const reducedMotion = useSettingsStore((s) => s.reducedMotion);
+  const postEnabled = useSettingsStore((s) => s.postProcessingEnabled);
+  const preset = useSettingsStore((s) => s.graphicsPreset);
   const frameCount = useRef(0);
   const accumTime = useRef(0);
-  const chromaOffset = useRef(new Vector2(0, 0));
 
   useFrame((_state, delta) => {
     frameCount.current += 1;
@@ -27,14 +30,9 @@ export function Effects({ controller, preset, onPerfSample }: EffectsProps) {
       frameCount.current = 0;
       accumTime.current = 0;
     }
-
-    const local = controller.getLocalRenderCar();
-    const boosting = local ? local.state.boostTimer > 0 : false;
-    const amt = !reducedMotion && preset === 'high' && boosting ? 0.0022 : 0;
-    chromaOffset.current.set(amt, amt);
   });
 
-  if (preset === 'low') {
+  if (!postEnabled) {
     return null;
   }
 
@@ -42,14 +40,10 @@ export function Effects({ controller, preset, onPerfSample }: EffectsProps) {
     <EffectComposer multisampling={0}>
       <Bloom
         mipmapBlur
-        luminanceThreshold={0.95}
-        intensity={preset === 'high' ? 0.65 : 0.45}
+        luminanceThreshold={1.02}
+        intensity={preset === 'ultra' ? 0.48 : 0.36}
       />
-      <ChromaticAberration
-        offset={chromaOffset.current}
-        radialModulation={false}
-        modulationOffset={0.15}
-      />
+      <Vignette eskil={false} offset={0.25} darkness={0.42} />
     </EffectComposer>
   );
 }

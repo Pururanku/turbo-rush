@@ -1,11 +1,14 @@
 import { create } from 'zustand';
 import {
   VEHICLE_COLORS,
+  VINYL_STYLES,
   type RaceResults,
   type RoomState,
+  type TimeOfDay,
   type TrackId,
   type VehicleColor,
   type VehicleId,
+  type VinylStyle,
 } from '@turbo-rush/shared';
 
 export type ScreenName =
@@ -27,9 +30,10 @@ interface PersistedProfile {
   nickname: string;
   vehicleId: VehicleId;
   color: VehicleColor;
+  vinyl: VinylStyle;
 }
 
-const PROFILE_KEY = 'turbo-rush-profile';
+const PROFILE_KEY = 'turbo-rush-touge-profile';
 
 function loadProfile(): PersistedProfile {
   try {
@@ -37,21 +41,24 @@ function loadProfile(): PersistedProfile {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedProfile>;
       const vehicleId: VehicleId =
-        parsed.vehicleId === 'velocity' ||
-        parsed.vehicleId === 'phantom' ||
-        parsed.vehicleId === 'titan'
+        parsed.vehicleId === 'hachiro' ||
+        parsed.vehicleId === 'kage' ||
+        parsed.vehicleId === 'raijin'
           ? parsed.vehicleId
-          : 'velocity';
+          : 'hachiro';
       const color = (VEHICLE_COLORS as readonly string[]).includes(parsed.color ?? '')
         ? (parsed.color as VehicleColor)
         : VEHICLE_COLORS[0];
+      const vinyl = (VINYL_STYLES as readonly string[]).includes(parsed.vinyl ?? '')
+        ? (parsed.vinyl as VinylStyle)
+        : 'two-tone';
       const nickname = typeof parsed.nickname === 'string' ? parsed.nickname : '';
-      return { nickname, vehicleId, color };
+      return { nickname, vehicleId, color, vinyl };
     }
   } catch {
     // ignore storage errors
   }
-  return { nickname: '', vehicleId: 'velocity', color: VEHICLE_COLORS[0] };
+  return { nickname: '', vehicleId: 'hachiro', color: VEHICLE_COLORS[0], vinyl: 'two-tone' };
 }
 
 function saveProfile(profile: PersistedProfile): void {
@@ -69,6 +76,7 @@ interface AppStore {
   nickname: string;
   vehicleId: VehicleId;
   color: VehicleColor;
+  vinyl: VinylStyle;
   connectionStatus: ConnectionStatus;
   rttMs: number | null;
   clockOffsetMs: number;
@@ -78,6 +86,7 @@ interface AppStore {
   soloLaps: number;
   soloBotCount: number;
   activeTrackId: TrackId;
+  activeTimeOfDay: TimeOfDay;
   activeLaps: number;
   raceResults: RaceResults | null;
   lastError: string | null;
@@ -86,13 +95,14 @@ interface AppStore {
   setNickname: (nickname: string) => void;
   setVehicleId: (vehicleId: VehicleId) => void;
   setColor: (color: VehicleColor) => void;
+  setVinyl: (vinyl: VinylStyle) => void;
   setConnectionStatus: (status: ConnectionStatus) => void;
   setNetMetrics: (rttMs: number, clockOffsetMs: number) => void;
   setRoom: (room: RoomState | null) => void;
   setPlayerId: (id: string | null) => void;
   setRaceMode: (mode: RaceMode) => void;
   setSoloConfig: (laps: number, botCount: number) => void;
-  setActiveRaceConfig: (trackId: TrackId, laps: number) => void;
+  setActiveRaceConfig: (trackId: TrackId, laps: number, timeOfDay?: TimeOfDay) => void;
   setRaceResults: (results: RaceResults | null) => void;
   setLastError: (error: string | null) => void;
 }
@@ -102,6 +112,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   nickname: initial.nickname,
   vehicleId: initial.vehicleId,
   color: initial.color,
+  vinyl: initial.vinyl,
   connectionStatus: 'disconnected',
   rttMs: null,
   clockOffsetMs: 0,
@@ -110,7 +121,8 @@ export const useAppStore = create<AppStore>((set, get) => ({
   raceMode: 'solo',
   soloLaps: 3,
   soloBotCount: 2,
-  activeTrackId: 'neon-circuit',
+  activeTrackId: 'kuroyama-pass',
+  activeTimeOfDay: 'midnight',
   activeLaps: 3,
   raceResults: null,
   lastError: null,
@@ -119,17 +131,22 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setNickname: (nickname) => {
     set({ nickname });
     const s = get();
-    saveProfile({ nickname, vehicleId: s.vehicleId, color: s.color });
+    saveProfile({ nickname, vehicleId: s.vehicleId, color: s.color, vinyl: s.vinyl });
   },
   setVehicleId: (vehicleId) => {
     set({ vehicleId });
     const s = get();
-    saveProfile({ nickname: s.nickname, vehicleId, color: s.color });
+    saveProfile({ nickname: s.nickname, vehicleId, color: s.color, vinyl: s.vinyl });
   },
   setColor: (color) => {
     set({ color });
     const s = get();
-    saveProfile({ nickname: s.nickname, vehicleId: s.vehicleId, color });
+    saveProfile({ nickname: s.nickname, vehicleId: s.vehicleId, color, vinyl: s.vinyl });
+  },
+  setVinyl: (vinyl) => {
+    set({ vinyl });
+    const s = get();
+    saveProfile({ nickname: s.nickname, vehicleId: s.vehicleId, color: s.color, vinyl });
   },
   setConnectionStatus: (connectionStatus) => set({ connectionStatus }),
   setNetMetrics: (rttMs, clockOffsetMs) => set({ rttMs, clockOffsetMs }),
@@ -137,7 +154,12 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setPlayerId: (playerId) => set({ playerId }),
   setRaceMode: (raceMode) => set({ raceMode }),
   setSoloConfig: (soloLaps, soloBotCount) => set({ soloLaps, soloBotCount }),
-  setActiveRaceConfig: (activeTrackId, activeLaps) => set({ activeTrackId, activeLaps }),
+  setActiveRaceConfig: (activeTrackId, activeLaps, timeOfDay) =>
+    set((prev) => ({
+      activeTrackId,
+      activeLaps,
+      activeTimeOfDay: timeOfDay ?? prev.activeTimeOfDay,
+    })),
   setRaceResults: (raceResults) => set({ raceResults }),
   setLastError: (lastError) => set({ lastError }),
 }));

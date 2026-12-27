@@ -1,80 +1,126 @@
 import { useLayoutEffect, useMemo, useRef } from 'react';
-import { Color, InstancedMesh, Matrix4, Object3D } from 'three';
+import { Color, InstancedMesh, Object3D } from 'three';
 import type { BuiltTrack } from '@turbo-rush/shared';
+import { getToonGradient3 } from '../rendering/toonMaterials';
 
+/**
+ * Authentic Japanese mountain pass galvanized W-beam steel guardrails,
+ * steel support posts, and warm amber/red roadside cat-eye reflectors.
+ */
 export function Barriers({ track }: { track: BuiltTrack }) {
-  const leftRef = useRef<InstancedMesh>(null);
-  const rightRef = useRef<InstancedMesh>(null);
-  const stripLeftRef = useRef<InstancedMesh>(null);
-  const stripRightRef = useRef<InstancedMesh>(null);
+  const railLeftRef = useRef<InstancedMesh>(null);
+  const railRightRef = useRef<InstancedMesh>(null);
+  const postLeftRef = useRef<InstancedMesh>(null);
+  const postRightRef = useRef<InstancedMesh>(null);
+  const reflLeftRef = useRef<InstancedMesh>(null);
+  const reflRightRef = useRef<InstancedMesh>(null);
 
-  const step = 3; // every 6m (sampleSpacing=2)
+  const step = 3; // every 6m
   const count = useMemo(() => Math.ceil(track.samples.length / step), [track]);
-  const segLen = track.sampleSpacing * step + 0.35;
+  const segLen = track.sampleSpacing * step + 0.3;
+  const gradient3 = useMemo(() => getToonGradient3(), []);
 
   useLayoutEffect(() => {
     const dummy = new Object3D();
-    const cyan = new Color('#00E5FF');
-    const purple = new Color('#8B5CF6');
-    const m = new Matrix4();
+    const amber = new Color('#E9AA54');
+    const ivory = new Color('#F4F0E8');
+    const offsetOut = track.halfWidth + 0.55;
 
     for (let i = 0; i < count; i++) {
       const smp = track.samples[(i * step) % track.samples.length];
       const yaw = Math.atan2(smp.tx, smp.tz);
-      const col = i % 2 === 0 ? cyan : purple;
 
-      // Left wall
-      const lx = smp.x + smp.nx * (track.halfWidth + 0.55);
-      const lz = smp.z + smp.nz * (track.halfWidth + 0.55);
-      dummy.position.set(lx, 0.85, lz);
+      // Left side (cliffside guardrail in front of retaining wall)
+      const lx = smp.x + smp.nx * offsetOut;
+      const lz = smp.z + smp.nz * offsetOut;
+
+      dummy.position.set(lx, 0.72, lz);
       dummy.rotation.set(0, yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      m.copy(dummy.matrix);
-      leftRef.current?.setMatrixAt(i, m);
+      railLeftRef.current?.setMatrixAt(i, dummy.matrix);
 
-      dummy.position.set(lx, 1.55, lz);
+      dummy.position.set(lx + smp.nx * 0.12, 0.45, lz + smp.nz * 0.12);
       dummy.updateMatrix();
-      stripLeftRef.current?.setMatrixAt(i, dummy.matrix);
-      stripLeftRef.current?.setColorAt(i, col);
+      postLeftRef.current?.setMatrixAt(i, dummy.matrix);
 
-      // Right wall
-      const rx = smp.x - smp.nx * (track.halfWidth + 0.55);
-      const rz = smp.z - smp.nz * (track.halfWidth + 0.55);
-      dummy.position.set(rx, 0.85, rz);
+      // Reflector every 2nd post
+      if (i % 2 === 0) {
+        dummy.position.set(lx - smp.nx * 0.12, 0.98, lz - smp.nz * 0.12);
+        dummy.scale.set(1, 1, 1);
+      } else {
+        dummy.position.set(0, -50, 0);
+        dummy.scale.set(0.001, 0.001, 0.001);
+      }
       dummy.updateMatrix();
-      rightRef.current?.setMatrixAt(i, dummy.matrix);
+      reflLeftRef.current?.setMatrixAt(i, dummy.matrix);
+      reflLeftRef.current?.setColorAt(i, ivory);
 
-      dummy.position.set(rx, 1.55, rz);
+      // Right side (valley drop-off guardrail)
+      const rx = smp.x - smp.nx * offsetOut;
+      const rz = smp.z - smp.nz * offsetOut;
+
+      dummy.position.set(rx, 0.72, rz);
+      dummy.rotation.set(0, yaw, 0);
+      dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
-      stripRightRef.current?.setMatrixAt(i, dummy.matrix);
-      stripRightRef.current?.setColorAt(i, col);
+      railRightRef.current?.setMatrixAt(i, dummy.matrix);
+
+      dummy.position.set(rx - smp.nx * 0.12, 0.45, rz - smp.nz * 0.12);
+      dummy.updateMatrix();
+      postRightRef.current?.setMatrixAt(i, dummy.matrix);
+
+      if (i % 2 === 0) {
+        dummy.position.set(rx + smp.nx * 0.12, 0.98, rz + smp.nz * 0.12);
+        dummy.scale.set(1, 1, 1);
+      } else {
+        dummy.position.set(0, -50, 0);
+        dummy.scale.set(0.001, 0.001, 0.001);
+      }
+      dummy.updateMatrix();
+      reflRightRef.current?.setMatrixAt(i, dummy.matrix);
+      reflRightRef.current?.setColorAt(i, amber);
     }
 
-    [leftRef, rightRef, stripLeftRef, stripRightRef].forEach((ref) => {
-      if (ref.current) {
-        ref.current.instanceMatrix.needsUpdate = true;
-        if (ref.current.instanceColor) ref.current.instanceColor.needsUpdate = true;
-      }
-    });
+    [railLeftRef, railRightRef, postLeftRef, postRightRef, reflLeftRef, reflRightRef].forEach(
+      (ref) => {
+        if (ref.current) {
+          ref.current.instanceMatrix.needsUpdate = true;
+          if (ref.current.instanceColor) ref.current.instanceColor.needsUpdate = true;
+        }
+      },
+    );
   }, [track, count]);
 
   return (
     <group>
-      <instancedMesh ref={leftRef} args={[undefined, undefined, count]}>
-        <boxGeometry args={[0.9, 1.7, segLen]} />
-        <meshStandardMaterial color="#141a2e" roughness={0.6} metalness={0.4} />
+      {/* Galvanized W-beam steel guardrails */}
+      <instancedMesh ref={railLeftRef} args={[undefined, undefined, count]} castShadow receiveShadow>
+        <boxGeometry args={[0.18, 0.36, segLen]} />
+        <meshToonMaterial color="#D6D3CB" gradientMap={gradient3} />
       </instancedMesh>
-      <instancedMesh ref={rightRef} args={[undefined, undefined, count]}>
-        <boxGeometry args={[0.9, 1.7, segLen]} />
-        <meshStandardMaterial color="#141a2e" roughness={0.6} metalness={0.4} />
+      <instancedMesh ref={railRightRef} args={[undefined, undefined, count]} castShadow receiveShadow>
+        <boxGeometry args={[0.18, 0.36, segLen]} />
+        <meshToonMaterial color="#D6D3CB" gradientMap={gradient3} />
       </instancedMesh>
-      <instancedMesh ref={stripLeftRef} args={[undefined, undefined, count]}>
-        <boxGeometry args={[1.02, 0.24, segLen * 0.94]} />
+
+      {/* Steel guardrail support posts */}
+      <instancedMesh ref={postLeftRef} args={[undefined, undefined, count]}>
+        <cylinderGeometry args={[0.07, 0.07, 0.95, 6]} />
+        <meshToonMaterial color="#6B7280" gradientMap={gradient3} />
+      </instancedMesh>
+      <instancedMesh ref={postRightRef} args={[undefined, undefined, count]}>
+        <cylinderGeometry args={[0.07, 0.07, 0.95, 6]} />
+        <meshToonMaterial color="#6B7280" gradientMap={gradient3} />
+      </instancedMesh>
+
+      {/* Reflective roadside delineator cat-eyes (ivory & warm amber) */}
+      <instancedMesh ref={reflLeftRef} args={[undefined, undefined, count]}>
+        <boxGeometry args={[0.12, 0.14, 0.16]} />
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
-      <instancedMesh ref={stripRightRef} args={[undefined, undefined, count]}>
-        <boxGeometry args={[1.02, 0.24, segLen * 0.94]} />
+      <instancedMesh ref={reflRightRef} args={[undefined, undefined, count]}>
+        <boxGeometry args={[0.12, 0.14, 0.16]} />
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
     </group>

@@ -1,11 +1,12 @@
 @import "tailwindcss";
 
 @theme {
-  --color-midnight: #080b14;
-  --color-cyan-electric: #00e5ff;
-  --color-purple-neon: #8b5cf6;
-  --color-orange-racing: #ff6b35;
-  --color-frost: #f5f7fa;
+  --color-asphalt: #15171b;
+  --color-ivory: #f4f0e8;
+  --color-crimson: #d92c32;
+  --color-forest: #263e34;
+  --color-midnight: #17243b;
+  --color-amber: #e9aa54;
   --font-display: "Orbitron", system-ui, sans-serif;
   --font-sans: "Inter", system-ui, sans-serif;
 }
@@ -18,8 +19,8 @@ body,
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background-color: #080b14;
-  color: #f5f7fa;
+  background-color: #15171b;
+  color: #f4f0e8;
   font-family: "Inter", system-ui, sans-serif;
 }
 
@@ -27,18 +28,29 @@ body,
   font-family: "Orbitron", system-ui, sans-serif;
 }
 
-.neon-text-cyan {
-  text-shadow: 0 0 18px rgba(0, 229, 255, 0.55), 0 0 40px rgba(0, 229, 255, 0.2);
-}
-
-.neon-border-cyan {
-  box-shadow: 0 0 20px rgba(0, 229, 255, 0.25), inset 0 0 12px rgba(0, 229, 255, 0.08);
+.touge-panel {
+  background: rgba(21, 23, 27, 0.86);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(244, 240, 232, 0.16);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
 }
 
 .glass-panel {
-  background: rgba(8, 11, 20, 0.78);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(0, 229, 255, 0.2);
+  background: rgba(21, 23, 27, 0.84);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(244, 240, 232, 0.16);
+}
+
+.racing-slant {
+  transform: skewX(-10deg);
+}
+
+.racing-unslant {
+  transform: skewX(10deg);
+}
+
+.touge-accent-bar {
+  border-left: 4px solid #d92c32;
 }
 
 @media (prefers-reduced-motion: reduce) {

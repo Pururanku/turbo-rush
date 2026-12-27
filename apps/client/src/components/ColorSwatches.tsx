@@ -16,10 +16,12 @@ export function ColorSwatches({ value, onChange }: ColorSwatchesProps) {
             type="button"
             aria-label={`Select color ${hex}`}
             onClick={() => onChange(hex)}
-            className={`h-8 w-8 cursor-pointer rounded-full border-2 transition-transform ${
-              selected ? 'scale-110 border-[#F5F7FA] ring-2 ring-[#00E5FF]' : 'border-transparent hover:scale-105'
+            className={`h-8 w-8 cursor-pointer rounded-sm border-2 transition-transform ${
+              selected
+                ? 'scale-110 border-[#F4F0E8] ring-2 ring-[#D92C32]'
+                : 'border-[#F4F0E8]/25 hover:scale-105'
             }`}
-            style={{ backgroundColor: hex, boxShadow: selected ? `0 0 14px ${hex}` : undefined }}
+            style={{ backgroundColor: hex }}
           />
         );
       })}

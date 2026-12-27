@@ -1,31 +1,37 @@
-import { useRef } from 'react';
+import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type { MeshBasicMaterial } from 'three';
 import type { BuiltTrack } from '@turbo-rush/shared';
+import { getToonGradient3 } from '../rendering/toonMaterials';
 
 interface GatesProps {
   track: BuiltTrack;
   getNextCheckpoint: () => number;
 }
 
+/**
+ * Mountain-pass motorsport start/finish steel truss gantry and understated
+ * sector timing markers (warm amber for active sector, crimson for start/finish).
+ */
 export function Gates({ track, getNextCheckpoint }: GatesProps) {
   const matRefs = useRef<(MeshBasicMaterial | null)[]>([]);
+  const gradient3 = useMemo(() => getToonGradient3(), []);
 
   useFrame(({ clock }) => {
     const activeIdx = getNextCheckpoint();
-    const pulse = 0.75 + Math.sin(clock.elapsedTime * 6) * 0.25;
+    const pulse = 0.78 + Math.sin(clock.elapsedTime * 5) * 0.22;
     for (let i = 0; i < track.checkpoints.length; i++) {
       const mat = matRefs.current[i];
       if (!mat) continue;
-      if (i === activeIdx) {
-        mat.color.set('#00E5FF');
-        mat.opacity = 0.9 * pulse;
-      } else if (i === 0) {
-        mat.color.set('#FF6B35');
-        mat.opacity = 0.75;
+      if (i === 0) {
+        mat.color.set(activeIdx === 0 ? '#E9AA54' : '#D92C32');
+        mat.opacity = 0.95;
+      } else if (i === activeIdx) {
+        mat.color.set('#E9AA54');
+        mat.opacity = 0.92 * pulse;
       } else {
-        mat.color.set('#8B5CF6');
-        mat.opacity = 0.22;
+        mat.color.set('#5C6470');
+        mat.opacity = 0.28;
       }
     }
   });
@@ -35,35 +41,60 @@ export function Gates({ track, getNextCheckpoint }: GatesProps) {
       {track.checkpoints.map((gate, idx) => {
         const yaw = Math.atan2(gate.tx, gate.tz);
         const span = gate.halfWidth * 2 + 1.8;
-        const height = idx === 0 ? 10 : 8.5;
+        const isStart = idx === 0;
+        const height = isStart ? 8.2 : 6.4;
+
         return (
           <group
             key={gate.index}
             position={[gate.x, 0, gate.z]}
             rotation={[0, yaw, 0]}
           >
-            {/* Left & Right Pillars */}
+            {/* Galvanized steel roadside timing pillars */}
             <mesh position={[gate.halfWidth + 0.9, height / 2, 0]}>
-              <boxGeometry args={[1.1, height, 1.1]} />
-              <meshStandardMaterial color="#18203a" metalness={0.6} roughness={0.35} />
+              <boxGeometry args={[0.55, height, 0.55]} />
+              <meshToonMaterial color="#4B525C" gradientMap={gradient3} />
             </mesh>
             <mesh position={[-(gate.halfWidth + 0.9), height / 2, 0]}>
-              <boxGeometry args={[1.1, height, 1.1]} />
-              <meshStandardMaterial color="#18203a" metalness={0.6} roughness={0.35} />
+              <boxGeometry args={[0.55, height, 0.55]} />
+              <meshToonMaterial color="#4B525C" gradientMap={gradient3} />
             </mesh>
-            {/* Top Neon Arch */}
-            <mesh position={[0, height, 0]}>
-              <boxGeometry args={[span + 1.1, idx === 0 ? 1.8 : 0.85, idx === 0 ? 1.6 : 0.9]} />
-              <meshBasicMaterial
-                ref={(el) => {
-                  matRefs.current[idx] = el;
-                }}
-                color={idx === 0 ? '#FF6B35' : '#8B5CF6'}
-                transparent
-                opacity={idx === 0 ? 0.85 : 0.25}
-                toneMapped={false}
-              />
-            </mesh>
+
+            {isStart ? (
+              <>
+                {/* Start/Finish Steel Overhead Motorsport Truss Banner */}
+                <mesh position={[0, height, 0]}>
+                  <boxGeometry args={[span + 0.8, 1.5, 0.9]} />
+                  <meshToonMaterial color="#1A1D24" gradientMap={gradient3} />
+                </mesh>
+                <mesh position={[0, height - 0.58, 0]}>
+                  <boxGeometry args={[span + 0.82, 0.28, 0.94]} />
+                  <meshBasicMaterial
+                    ref={(el) => {
+                      matRefs.current[idx] = el;
+                    }}
+                    color="#D92C32"
+                    transparent
+                    opacity={0.95}
+                    toneMapped={false}
+                  />
+                </mesh>
+              </>
+            ) : (
+              /* Subtle roadside sector marker beacon strip */
+              <mesh position={[0, height, 0]}>
+                <boxGeometry args={[span + 0.6, 0.34, 0.34]} />
+                <meshBasicMaterial
+                  ref={(el) => {
+                    matRefs.current[idx] = el;
+                  }}
+                  color="#E9AA54"
+                  transparent
+                  opacity={0.35}
+                  toneMapped={false}
+                />
+              </mesh>
+            )}
           </group>
         );
       })}

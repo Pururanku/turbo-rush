@@ -2,45 +2,80 @@ import { CanvasTexture, RepeatWrapping, SRGBColorSpace } from 'three';
 
 let asphaltTex: CanvasTexture | null = null;
 let startLineTex: CanvasTexture | null = null;
-let windowTex: CanvasTexture | null = null;
 let boostTex: CanvasTexture | null = null;
+let wallTex: CanvasTexture | null = null;
+let chevronSignTex: CanvasTexture | null = null;
+let speedSignTex: CanvasTexture | null = null;
 
+/** Weathered Japanese mountain pass asphalt with amber center line, white shoulders, cracks & skid marks */
 export function getAsphaltTexture(): CanvasTexture {
   if (asphaltTex) return asphaltTex;
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d')!;
 
-  // Base dark asphalt
-  ctx.fillStyle = '#111626';
-  ctx.fillRect(0, 0, 256, 256);
+  // Base mountain asphalt charcoal
+  ctx.fillStyle = '#23272F';
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Subtle asphalt grain
-  for (let i = 0; i < 3200; i++) {
-    const x = (i * 73) % 256;
-    const y = (i * 137 + Math.floor(i / 256) * 29) % 256;
-    const shade = 14 + (i % 18);
-    ctx.fillStyle = `rgb(${shade}, ${shade + 5}, ${shade + 16})`;
-    ctx.fillRect(x, y, 2, 2);
+  // Hand-painted aggregate grain & weathered pavement patches
+  let seed = 404;
+  const rng = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 0xffffffff;
+  };
+  for (let i = 0; i < 6500; i++) {
+    const x = rng() * 512;
+    const y = rng() * 512;
+    const shade = 28 + Math.floor(rng() * 24);
+    ctx.fillStyle = `rgb(${shade}, ${shade + 3}, ${shade + 8})`;
+    ctx.fillRect(x, y, 2 + rng() * 2, 2 + rng() * 2);
   }
 
-  // Subtle neon lane edge lines (left & right)
-  ctx.fillStyle = '#00E5FF';
-  ctx.fillRect(6, 0, 6, 256);
-  ctx.fillStyle = '#8B5CF6';
-  ctx.fillRect(244, 0, 6, 256);
-
-  // Dashed center line
-  ctx.fillStyle = 'rgba(245, 247, 250, 0.45)';
-  for (let y = 0; y < 256; y += 64) {
-    ctx.fillRect(124, y + 8, 8, 34);
+  // Subtle dark tar repair seams / cracks
+  ctx.strokeStyle = 'rgba(14, 16, 20, 0.55)';
+  ctx.lineWidth = 2;
+  for (let i = 0; i < 8; i++) {
+    ctx.beginPath();
+    let cx = 60 + rng() * 390;
+    let cy = rng() * 512;
+    ctx.moveTo(cx, cy);
+    for (let s = 0; s < 5; s++) {
+      cx += (rng() - 0.5) * 45;
+      cy += 22 + rng() * 25;
+      ctx.lineTo(cx, cy);
+    }
+    ctx.stroke();
   }
 
-  // Subtle tire groove shading
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.18)';
-  ctx.fillRect(58, 0, 26, 256);
-  ctx.fillRect(172, 0, 26, 256);
+  // Worn rubber tire tracks in both lanes
+  ctx.fillStyle = 'rgba(14, 15, 19, 0.28)';
+  ctx.fillRect(102, 0, 44, 512);
+  ctx.fillRect(178, 0, 40, 512);
+  ctx.fillRect(294, 0, 40, 512);
+  ctx.fillRect(368, 0, 44, 512);
+
+  // Concrete gutters / drainage edges on far left & right
+  ctx.fillStyle = '#3B3F47';
+  ctx.fillRect(0, 0, 24, 512);
+  ctx.fillRect(488, 0, 24, 512);
+  ctx.fillStyle = '#181A20';
+  for (let y = 16; y < 512; y += 64) {
+    ctx.fillRect(4, y, 14, 22);
+    ctx.fillRect(494, y, 14, 22);
+  }
+
+  // Crisp reflective white road edge lines (slightly weathered)
+  ctx.fillStyle = 'rgba(244, 240, 232, 0.85)';
+  ctx.fillRect(28, 0, 10, 512);
+  ctx.fillRect(474, 0, 10, 512);
+
+  // Japanese mountain pass amber-yellow center markings (solid-dashed style)
+  ctx.fillStyle = 'rgba(233, 170, 84, 0.9)';
+  for (let y = 14; y < 512; y += 96) {
+    ctx.fillRect(250, y, 12, 62);
+  }
 
   asphaltTex = new CanvasTexture(canvas);
   asphaltTex.wrapS = RepeatWrapping;
@@ -53,58 +88,30 @@ export function getAsphaltTexture(): CanvasTexture {
 export function getStartLineTexture(): CanvasTexture {
   if (startLineTex) return startLineTex;
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 64;
+  canvas.width = 512;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d')!;
-  const size = 16;
-  for (let y = 0; y < 64; y += size) {
-    for (let x = 0; x < 256; x += size) {
-      const white = ((x / size + y / size) % 2) === 0;
-      ctx.fillStyle = white ? '#F5F7FA' : '#080B14';
-      ctx.fillRect(x, y, size, size);
+  ctx.fillStyle = '#23272F';
+  ctx.fillRect(0, 0, 512, 128);
+
+  const sq = 24;
+  for (let y = 24; y < 104; y += sq) {
+    for (let x = 32; x < 480; x += sq) {
+      const white = ((Math.floor(x / sq) + Math.floor(y / sq)) % 2) === 0;
+      ctx.fillStyle = white ? 'rgba(244, 240, 232, 0.9)' : 'rgba(21, 23, 27, 0.85)';
+      ctx.fillRect(x, y, sq, sq);
     }
   }
+  ctx.fillStyle = '#D92C32';
+  ctx.fillRect(32, 14, 448, 8);
+  ctx.fillRect(32, 106, 448, 8);
+
   startLineTex = new CanvasTexture(canvas);
   startLineTex.colorSpace = SRGBColorSpace;
   return startLineTex;
 }
 
-export function getWindowTexture(): CanvasTexture {
-  if (windowTex) return windowTex;
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d')!;
-
-  ctx.fillStyle = '#090D1A';
-  ctx.fillRect(0, 0, 128, 256);
-
-  const palette = ['#00E5FF', '#8B5CF6', '#FF6B35', '#7DD3FC', '#C4B5FD'];
-  let seed = 1337;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 0xffffffff;
-  };
-
-  for (let y = 8; y < 248; y += 16) {
-    for (let x = 8; x < 120; x += 16) {
-      if (rand() > 0.42) {
-        const col = palette[Math.floor(rand() * palette.length)];
-        ctx.fillStyle = col;
-        ctx.globalAlpha = 0.25 + rand() * 0.7;
-        ctx.fillRect(x, y, 10, 9);
-      }
-    }
-  }
-  ctx.globalAlpha = 1;
-
-  windowTex = new CanvasTexture(canvas);
-  windowTex.wrapS = RepeatWrapping;
-  windowTex.wrapT = RepeatWrapping;
-  windowTex.colorSpace = SRGBColorSpace;
-  return windowTex;
-}
-
+/** Painted amber/ivory mountain turbo-boost road chevrons */
 export function getBoostPadTexture(): CanvasTexture {
   if (boostTex) return boostTex;
   const canvas = document.createElement('canvas');
@@ -112,26 +119,137 @@ export function getBoostPadTexture(): CanvasTexture {
   canvas.height = 256;
   const ctx = canvas.getContext('2d')!;
 
-  ctx.fillStyle = '#140c08';
-  ctx.fillRect(0, 0, 128, 256);
+  ctx.clearRect(0, 0, 128, 256);
+  ctx.fillStyle = 'rgba(21, 23, 27, 0.55)';
+  ctx.fillRect(6, 0, 116, 256);
 
-  // Orange glowing chevrons pointing along +V (forward)
-  ctx.strokeStyle = '#FF6B35';
-  ctx.lineWidth = 14;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
+  ctx.strokeStyle = '#E9AA54';
+  ctx.lineWidth = 12;
+  ctx.lineCap = 'square';
+  ctx.lineJoin = 'miter';
 
-  for (let y = 48; y <= 224; y += 64) {
+  for (let y = 44; y <= 220; y += 64) {
     ctx.beginPath();
-    ctx.moveTo(20, y + 26);
+    ctx.moveTo(22, y + 24);
     ctx.lineTo(64, y - 14);
-    ctx.lineTo(108, y + 26);
+    ctx.lineTo(106, y + 24);
     ctx.stroke();
   }
+
+  ctx.fillStyle = '#D92C32';
+  ctx.fillRect(8, 0, 6, 256);
+  ctx.fillRect(114, 0, 6, 256);
 
   boostTex = new CanvasTexture(canvas);
   boostTex.wrapS = RepeatWrapping;
   boostTex.wrapT = RepeatWrapping;
   boostTex.colorSpace = SRGBColorSpace;
   return boostTex;
+}
+
+/** Weathered concrete mountain retaining wall blocks with subtle moss */
+export function getRetainingWallTexture(): CanvasTexture {
+  if (wallTex) return wallTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#4B5058';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Horizontal block courses & vertical joints
+  ctx.strokeStyle = '#2B2F36';
+  ctx.lineWidth = 3;
+  for (let y = 0; y < 256; y += 32) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(256, y);
+    ctx.stroke();
+    const offset = (y / 32) % 2 === 0 ? 0 : 32;
+    for (let x = offset; x < 256; x += 64) {
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(x, y + 32);
+      ctx.stroke();
+    }
+  }
+
+  // Drainage weep holes
+  ctx.fillStyle = '#1C1F24';
+  for (let x = 40; x < 256; x += 80) {
+    ctx.beginPath();
+    ctx.arc(x, 190, 5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle dark moss near bottom
+  const moss = ctx.createLinearGradient(0, 170, 0, 256);
+  moss.addColorStop(0, 'rgba(38, 62, 52, 0)');
+  moss.addColorStop(1, 'rgba(30, 52, 42, 0.7)');
+  ctx.fillStyle = moss;
+  ctx.fillRect(0, 170, 256, 86);
+
+  wallTex = new CanvasTexture(canvas);
+  wallTex.wrapS = RepeatWrapping;
+  wallTex.wrapT = RepeatWrapping;
+  wallTex.colorSpace = SRGBColorSpace;
+  return wallTex;
+}
+
+/** Yellow & black reflective Japanese corner chevron sign */
+export function getCornerSignTexture(): CanvasTexture {
+  if (chevronSignTex) return chevronSignTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#E9AA54';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#15171B';
+  ctx.lineWidth = 18;
+  ctx.beginPath();
+  ctx.moveTo(34, 24);
+  ctx.lineTo(86, 64);
+  ctx.lineTo(34, 104);
+  ctx.stroke();
+
+  ctx.strokeStyle = '#15171B';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(4, 4, 120, 120);
+
+  chevronSignTex = new CanvasTexture(canvas);
+  chevronSignTex.colorSpace = SRGBColorSpace;
+  return chevronSignTex;
+}
+
+/** Japanese red-ring 40 km/h mountain speed limit sign */
+export function getSpeedSignTexture(): CanvasTexture {
+  if (speedSignTex) return speedSignTex;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+
+  ctx.fillStyle = '#F4F0E8';
+  ctx.beginPath();
+  ctx.arc(64, 64, 58, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.strokeStyle = '#D92C32';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.arc(64, 64, 51, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = '#17243B';
+  ctx.font = 'bold 46px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('40', 64, 67);
+
+  speedSignTex = new CanvasTexture(canvas);
+  speedSignTex.colorSpace = SRGBColorSpace;
+  return speedSignTex;
 }

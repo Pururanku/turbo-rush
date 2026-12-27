@@ -1,4 +1,11 @@
-import type { BuiltTrack, CarState, RaceResults, RacerProgress, VehicleId } from '@turbo-rush/shared';
+import type {
+  BuiltTrack,
+  CarState,
+  RaceResults,
+  RacerProgress,
+  VehicleId,
+  VinylStyle,
+} from '@turbo-rush/shared';
 import type { RaceHudState } from '../../stores/useRaceStore';
 
 export interface RenderCarState {
@@ -6,6 +13,7 @@ export interface RenderCarState {
   nickname: string;
   vehicleId: VehicleId;
   color: string;
+  vinyl: VinylStyle;
   isLocal: boolean;
   state: CarState;
   progress: RacerProgress;

@@ -21,7 +21,7 @@ export function DevOverlay({ fps, drawCalls, triangles }: DevOverlayProps) {
   if (!show) return null;
 
   return (
-    <div className="pointer-events-none absolute left-4 top-20 rounded-lg border border-[#00E5FF]/30 bg-[#080B14]/85 px-3 py-2 font-mono text-[11px] leading-relaxed text-[#00E5FF]">
+    <div className="pointer-events-none absolute left-4 top-20 rounded-sm border border-[#E9AA54]/40 bg-[#15171B]/90 px-3 py-2 font-mono text-[11px] leading-relaxed text-[#E9AA54]">
       <div>FPS: {fps} | Draw Calls: {drawCalls} | Tris: {triangles}</div>
       <div>Phase: {phaseLabel}</div>
       <div>RTT: {rttMs !== null ? `${rttMs.toFixed(1)} ms` : 'n/a'} | Offset: {clockOffsetMs.toFixed(1)} ms</div>

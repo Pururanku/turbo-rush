@@ -8,8 +8,8 @@ export function ConnectionBadge({ compact = false }: { compact?: boolean }) {
     status === 'connected'
       ? 'bg-emerald-400'
       : status === 'connecting'
-        ? 'bg-amber-400'
-        : 'bg-[#FF6B35]';
+        ? 'bg-[#E9AA54]'
+        : 'bg-[#D92C32]';
 
   const label =
     status === 'connected'
@@ -22,12 +22,12 @@ export function ConnectionBadge({ compact = false }: { compact?: boolean }) {
 
   return (
     <div
-      className={`inline-flex items-center gap-2 rounded-full border border-[#F5F7FA]/15 bg-[#080B14]/75 ${
+      className={`inline-flex items-center gap-2 rounded-sm border border-[#F4F0E8]/18 bg-[#15171B]/85 ${
         compact ? 'px-2.5 py-1 text-[11px]' : 'px-3 py-1.5 text-xs'
       }`}
     >
       <span className={`h-2 w-2 rounded-full ${color}`} />
-      <span className="font-display uppercase tracking-wider text-[#F5F7FA]/90">
+      <span className="font-display uppercase tracking-wider text-[#F4F0E8]/90">
         {label}
       </span>
     </div>

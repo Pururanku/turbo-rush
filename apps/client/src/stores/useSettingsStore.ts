@@ -1,11 +1,25 @@
 import { create } from 'zustand';
+import type { TimeOfDay } from '@turbo-rush/shared';
 
-export type GraphicsPreset = 'low' | 'medium' | 'high';
+export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra';
 export type CameraMode = 'chase' | 'hood' | 'cinematic';
 
-interface PersistedSettings {
+export interface GraphicsOptions {
   graphicsPreset: GraphicsPreset;
+  toonOutlines: boolean;
+  shadowsEnabled: boolean;
+  fogEnabled: boolean;
+  headlightQuality: 'low' | 'high';
+  particlesEnabled: boolean;
+  postProcessingEnabled: boolean;
+  speedLinesEnabled: boolean;
+  vegetationDensity: number; // 0.5..1.25
+  chaseDistance: number; // 0.85..1.25
+}
+
+interface PersistedSettings extends GraphicsOptions {
   reducedMotion: boolean;
+  timeOfDay: TimeOfDay;
   musicEnabled: boolean;
   engineEnabled: boolean;
   sfxEnabled: boolean;
@@ -15,11 +29,57 @@ interface PersistedSettings {
   showDevOverlay: boolean;
 }
 
-const SETTINGS_KEY = 'turbo-rush-settings';
+const SETTINGS_KEY = 'turbo-rush-touge-settings';
+
+export const PRESET_CONFIGS: Record<GraphicsPreset, Omit<GraphicsOptions, 'graphicsPreset' | 'chaseDistance'>> = {
+  low: {
+    toonOutlines: false,
+    shadowsEnabled: false,
+    fogEnabled: true,
+    headlightQuality: 'low',
+    particlesEnabled: false,
+    postProcessingEnabled: false,
+    speedLinesEnabled: false,
+    vegetationDensity: 0.5,
+  },
+  medium: {
+    toonOutlines: true,
+    shadowsEnabled: false,
+    fogEnabled: true,
+    headlightQuality: 'high',
+    particlesEnabled: true,
+    postProcessingEnabled: true,
+    speedLinesEnabled: true,
+    vegetationDensity: 0.85,
+  },
+  high: {
+    toonOutlines: true,
+    shadowsEnabled: true,
+    fogEnabled: true,
+    headlightQuality: 'high',
+    particlesEnabled: true,
+    postProcessingEnabled: true,
+    speedLinesEnabled: true,
+    vegetationDensity: 1.0,
+  },
+  ultra: {
+    toonOutlines: true,
+    shadowsEnabled: true,
+    fogEnabled: true,
+    headlightQuality: 'high',
+    particlesEnabled: true,
+    postProcessingEnabled: true,
+    speedLinesEnabled: true,
+    vegetationDensity: 1.25,
+  },
+};
 
 const DEFAULT_SETTINGS: PersistedSettings = {
-  graphicsPreset: 'medium',
+  graphicsPreset: 'high',
+  ...PRESET_CONFIGS.high,
+  chaseDistance: 1.0,
   reducedMotion: false,
+  timeOfDay: 'midnight',
   musicEnabled: true,
   engineEnabled: true,
   sfxEnabled: true,
@@ -55,6 +115,7 @@ function saveSettings(s: PersistedSettings): void {
 
 interface SettingsStore extends PersistedSettings {
   cameraMode: CameraMode;
+  applyPreset: (preset: GraphicsPreset) => void;
   updateSettings: (partial: Partial<PersistedSettings>) => void;
   setCameraMode: (mode: CameraMode) => void;
   cycleCameraMode: () => void;
@@ -64,24 +125,41 @@ interface SettingsStore extends PersistedSettings {
 const initial = loadSettings();
 const CAMERA_ORDER: CameraMode[] = ['chase', 'hood', 'cinematic'];
 
+function extractPersisted(s: SettingsStore): PersistedSettings {
+  return {
+    graphicsPreset: s.graphicsPreset,
+    toonOutlines: s.toonOutlines,
+    shadowsEnabled: s.shadowsEnabled,
+    fogEnabled: s.fogEnabled,
+    headlightQuality: s.headlightQuality,
+    particlesEnabled: s.particlesEnabled,
+    postProcessingEnabled: s.postProcessingEnabled,
+    speedLinesEnabled: s.speedLinesEnabled,
+    vegetationDensity: s.vegetationDensity,
+    chaseDistance: s.chaseDistance,
+    reducedMotion: s.reducedMotion,
+    timeOfDay: s.timeOfDay,
+    musicEnabled: s.musicEnabled,
+    engineEnabled: s.engineEnabled,
+    sfxEnabled: s.sfxEnabled,
+    musicVolume: s.musicVolume,
+    engineVolume: s.engineVolume,
+    sfxVolume: s.sfxVolume,
+    showDevOverlay: s.showDevOverlay,
+  };
+}
+
 export const useSettingsStore = create<SettingsStore>((set, get) => ({
   ...initial,
   cameraMode: 'chase',
 
+  applyPreset: (preset) => {
+    set({ graphicsPreset: preset, ...PRESET_CONFIGS[preset] });
+    saveSettings(extractPersisted(get()));
+  },
   updateSettings: (partial) => {
     set(partial);
-    const s = get();
-    saveSettings({
-      graphicsPreset: s.graphicsPreset,
-      reducedMotion: s.reducedMotion,
-      musicEnabled: s.musicEnabled,
-      engineEnabled: s.engineEnabled,
-      sfxEnabled: s.sfxEnabled,
-      musicVolume: s.musicVolume,
-      engineVolume: s.engineVolume,
-      sfxVolume: s.sfxVolume,
-      showDevOverlay: s.showDevOverlay,
-    });
+    saveSettings(extractPersisted(get()));
   },
   setCameraMode: (cameraMode) => set({ cameraMode }),
   cycleCameraMode: () => {

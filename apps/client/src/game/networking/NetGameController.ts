@@ -96,7 +96,7 @@ export class NetGameController implements GameController {
     );
     const me = this.room.players[mySlot] ?? this.room.players[0];
     const slot = this.track.spawnSlots[mySlot % this.track.spawnSlots.length];
-    const veh = getVehicleDef(me?.vehicleId ?? 'velocity');
+    const veh = getVehicleDef(me?.vehicleId ?? 'hachiro');
     this.predictedLocal = createInitialCarState(
       slot.x,
       slot.z,
@@ -193,7 +193,7 @@ export class NetGameController implements GameController {
 
     // Re-simulate pending inputs on top of authoritative state
     const myMeta = this.room.players.find((p) => p.id === this.localPlayerId);
-    const vehicle = getVehicleDef(myMeta?.vehicleId ?? 'velocity');
+    const vehicle = getVehicleDef(myMeta?.vehicleId ?? 'hachiro');
     let reconciled: CarState = { ...me.state };
     const frozen = me.progress.disconnected || me.progress.dnf;
     for (const f of this.pendingInputs) {
@@ -243,7 +243,7 @@ export class NetGameController implements GameController {
       }
 
       const myMeta = this.room.players.find((p) => p.id === this.localPlayerId);
-      const vehicle = getVehicleDef(myMeta?.vehicleId ?? 'velocity');
+      const vehicle = getVehicleDef(myMeta?.vehicleId ?? 'hachiro');
       this.predictedLocal = stepCar(
         this.predictedLocal,
         frame,
@@ -286,6 +286,7 @@ export class NetGameController implements GameController {
           nickname: p.nickname,
           vehicleId: p.vehicleId,
           color: p.color,
+          vinyl: p.vinyl ?? 'two-tone',
           isLocal: true,
           state: displayState,
           progress: this.localProgress,
@@ -302,6 +303,7 @@ export class NetGameController implements GameController {
             nickname: p.nickname,
             vehicleId: p.vehicleId,
             color: p.color,
+            vinyl: p.vinyl ?? 'two-tone',
             isLocal: false,
             state: sampled.state,
             progress: sampled.progress,
@@ -318,6 +320,7 @@ export class NetGameController implements GameController {
             nickname: p.nickname,
             vehicleId: p.vehicleId,
             color: p.color,
+            vinyl: p.vinyl ?? 'two-tone',
             isLocal: false,
             state: createInitialCarState(slot.x, slot.z, slot.yaw, slot.trackIndex, veh.nitroCapacity),
             progress: createInitialProgress(0),
@@ -389,8 +392,16 @@ export class NetGameController implements GameController {
       .sort((a, b) => Math.abs(a.gapM) - Math.abs(b.gapM))
       .slice(0, 3);
 
+    const boosting = local.state.boostTimer > 0 || local.state.nitroCooldown > 0.6;
+    const turboBar = boosting
+      ? 1.45
+      : Math.min(1.05, (speedMs / vehicle.maxSpeed) * 0.95);
+
     return {
       speedKmh: Math.round(speedMs * 3.6),
+      gear: local.state.gear,
+      rpm: local.state.rpm,
+      turboBar,
       place: local.place,
       totalRacers: this.renderCars.length,
       lap: Math.min(this.laps, local.progress.lap + 1),
@@ -399,7 +410,8 @@ export class NetGameController implements GameController {
       bestLapMs: local.progress.bestLapMs,
       nitroRatio: local.state.nitro / vehicle.nitroCapacity,
       drifting: local.state.drifting,
-      boosting: local.state.boostTimer > 0,
+      braking: local.state.braking,
+      boosting,
       wrongWay: local.progress.wrongWay,
       finished: local.progress.finished,
       countdownLabel,

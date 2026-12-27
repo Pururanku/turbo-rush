@@ -26,7 +26,7 @@ declare global {
   interface Window {
     __TURBO_RUSH__?: {
       phase: string;
-      localState: { x: number; z: number; yaw: number; speed: number } | null;
+      localState: { x: number; z: number; yaw: number; speed: number; drifting: boolean } | null;
       remotes: { id: string; x: number; z: number }[];
       results: unknown;
     };
@@ -36,17 +36,20 @@ declare global {
 export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const raceMode = useAppStore((s) => s.raceMode);
   const activeTrackId = useAppStore((s) => s.activeTrackId);
+  const activeTimeOfDay = useAppStore((s) => s.activeTimeOfDay);
   const activeLaps = useAppStore((s) => s.activeLaps);
   const soloLaps = useAppStore((s) => s.soloLaps);
   const soloBotCount = useAppStore((s) => s.soloBotCount);
   const nickname = useAppStore((s) => s.nickname);
   const vehicleId = useAppStore((s) => s.vehicleId);
   const color = useAppStore((s) => s.color);
+  const vinyl = useAppStore((s) => s.vinyl);
   const room = useAppStore((s) => s.room);
   const playerId = useAppStore((s) => s.playerId);
   const setScreen = useAppStore((s) => s.setScreen);
   const setRaceResults = useAppStore((s) => s.setRaceResults);
 
+  const soloTimeOfDay = useSettingsStore((s) => s.timeOfDay);
   const paused = useRaceStore((s) => s.paused);
   const setPaused = useRaceStore((s) => s.setPaused);
   const resetHud = useRaceStore((s) => s.resetHud);
@@ -54,6 +57,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
 
   const [perf, setPerf] = useState({ fps: 0, drawCalls: 0, triangles: 0 });
   const controllerRef = useRef<GameController | null>(null);
+  const timeOfDay = raceMode === 'multiplayer' ? activeTimeOfDay : soloTimeOfDay;
 
   const input = useMemo(
     () =>
@@ -90,11 +94,12 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
       });
     }
     return new LocalGameController({
-      trackId: 'neon-circuit',
+      trackId: 'kuroyama-pass',
       laps: soloLaps,
-      playerNickname: nickname || 'Racer',
+      playerNickname: nickname || 'Driver',
       playerVehicleId: vehicleId,
       playerColor: color,
+      playerVinyl: vinyl,
       botCount: soloBotCount,
       input,
       onCountdownBeep: (label) => soundEngine.playCountdown(label),
@@ -109,7 +114,6 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         setScreen('results');
       },
     });
-    // Controller is intentionally instantiated once per RacePage mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -120,7 +124,6 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
     controller.start();
     soundEngine.startEngine();
 
-    // Update HUD at ~10 Hz (never every frame)
     const hudInterval = window.setInterval(() => {
       const hud = controller.getHudState();
       updateHud(hud);
@@ -130,6 +133,9 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         soundEngine.updateEngine(
           Math.hypot(local.state.vx, local.state.vz),
           local.state.boostTimer > 0,
+          local.state.rpm,
+          local.state.gear,
+          local.state.drifting,
         );
       }
 
@@ -143,6 +149,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
                 z: local.state.z,
                 yaw: local.state.yaw,
                 speed: Math.hypot(local.state.vx, local.state.vz),
+                drifting: local.state.drifting,
               }
             : null,
           remotes: all
@@ -177,15 +184,16 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#080B14]">
+    <div className="relative h-full w-full overflow-hidden bg-[#15171B]">
       <GameCanvas
         controller={controller}
+        timeOfDay={timeOfDay}
         onPerfSample={(fps, drawCalls, triangles) =>
           setPerf({ fps, drawCalls, triangles })
         }
       />
 
-      {/* HUD overlay */}
+      {/* Retro Motorsport HUD Overlay */}
       <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-4 md:p-5">
         <div className="flex items-start justify-between gap-4">
           <PositionLap />
