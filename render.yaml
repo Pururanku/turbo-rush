@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: turbo-rush-server
+    runtime: node
+    plan: free
+    buildCommand: npm ci && npm run typecheck -w @turbo-rush/shared && npm run build -w @turbo-rush/server
+    startCommand: node apps/server/dist/index.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SERVE_CLIENT
+        value: "false"
+      - key: ALLOWED_ORIGINS
+        sync: false
+      - key: FRONTEND_URL
+        sync: false
+      - key: FINISH_TIMEOUT_SEC
+        value: "30"
