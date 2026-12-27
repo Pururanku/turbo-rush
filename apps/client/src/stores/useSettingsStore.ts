@@ -14,7 +14,11 @@ export interface GraphicsOptions {
   postProcessingEnabled: boolean;
   speedLinesEnabled: boolean;
   vegetationDensity: number; // 0.5..1.25
-  chaseDistance: number; // 0.85..1.25
+  chaseDistance: number; // 0.8..1.35
+  chaseHeight: number; // 0.8..1.35
+  chaseStiffness: number; // 0.5..1.8
+  chaseDamping: number; // 0.6..1.5
+  cameraShakeEnabled: boolean;
 }
 
 interface PersistedSettings extends GraphicsOptions {
@@ -33,7 +37,13 @@ interface PersistedSettings extends GraphicsOptions {
 
 const SETTINGS_KEY = 'turbo-rush-touge-settings';
 
-export const PRESET_CONFIGS: Record<GraphicsPreset, Omit<GraphicsOptions, 'graphicsPreset' | 'chaseDistance'>> = {
+export const PRESET_CONFIGS: Record<
+  GraphicsPreset,
+  Omit<
+    GraphicsOptions,
+    'graphicsPreset' | 'chaseDistance' | 'chaseHeight' | 'chaseStiffness' | 'chaseDamping' | 'cameraShakeEnabled'
+  >
+> = {
   low: {
     toonOutlines: false,
     shadowsEnabled: false,
@@ -80,6 +90,10 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   graphicsPreset: 'high',
   ...PRESET_CONFIGS.high,
   chaseDistance: 1.0,
+  chaseHeight: 1.0,
+  chaseStiffness: 1.0,
+  chaseDamping: 1.0,
+  cameraShakeEnabled: false,
   reducedMotion: false,
   timeOfDay: 'midnight',
   handlingMode: 'balanced',
@@ -142,6 +156,10 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     speedLinesEnabled: s.speedLinesEnabled,
     vegetationDensity: s.vegetationDensity,
     chaseDistance: s.chaseDistance,
+    chaseHeight: s.chaseHeight,
+    chaseStiffness: s.chaseStiffness,
+    chaseDamping: s.chaseDamping,
+    cameraShakeEnabled: s.cameraShakeEnabled,
     reducedMotion: s.reducedMotion,
     timeOfDay: s.timeOfDay,
     handlingMode: s.handlingMode,

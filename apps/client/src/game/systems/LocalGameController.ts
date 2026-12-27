@@ -2,14 +2,16 @@ import {
   COUNTDOWN_MS,
   RaceSimulation,
   TICK_DT,
-  TICK_RATE,
   VEHICLE_COLORS,
   VEHICLE_LIST,
   computeAutopilotInput,
   getTrack,
   getVehicleDef,
+  lerp,
+  lerpAngle,
   normalizeAngle,
   type BuiltTrack,
+  type CarState,
   type HandlingMode,
   type RaceEvent,
   type RaceResults,
@@ -66,6 +68,10 @@ export class LocalGameController implements GameController {
   private results: RaceResults | null = null;
   private finishedEmitted = false;
   private renderCars: RenderCarState[] = [];
+  private prevStates = new Map<string, CarState>();
+  private currStates = new Map<string, CarState>();
+  private accumulatorS = 0;
+  private lastStepPerfMs = 0;
 
   constructor(opts: LocalRaceOptions) {
     this.opts = opts;
@@ -119,12 +125,21 @@ export class LocalGameController implements GameController {
       'SOLO',
       opts.handlingMode,
     );
-    this.syncRenderCars();
+    this.lastStepPerfMs = performance.now();
+    this.captureTickStates(true);
+    this.syncRenderCars(1);
   }
 
   start(): void {
     this.startTimeMs = performance.now();
-    this.intervalId = window.setInterval(this.fixedTick, Math.round(1000 / TICK_RATE));
+    this.lastStepPerfMs = this.startTimeMs;
+    this.accumulatorS = 0;
+    // Background-tab fallback only; foreground rendering drives exact accumulator in updateRender()
+    this.intervalId = window.setInterval(() => {
+      if (performance.now() - this.lastStepPerfMs > 80) {
+        this.advanceSimulation(performance.now());
+      }
+    }, 50);
   }
 
   dispose(): void {
@@ -134,8 +149,24 @@ export class LocalGameController implements GameController {
     }
   }
 
-  private fixedTick = (): void => {
-    const elapsed = performance.now() - this.startTimeMs;
+  private advanceSimulation(nowMs: number): void {
+    const elapsedS = Math.min(0.1, Math.max(0, (nowMs - this.lastStepPerfMs) / 1000));
+    this.lastStepPerfMs = nowMs;
+    this.accumulatorS += elapsedS;
+
+    let steps = 0;
+    while (this.accumulatorS >= TICK_DT && steps < 4) {
+      this.fixedTick(nowMs);
+      this.accumulatorS -= TICK_DT;
+      steps += 1;
+    }
+    if (this.accumulatorS >= TICK_DT) {
+      this.accumulatorS = this.accumulatorS % TICK_DT;
+    }
+  }
+
+  private fixedTick = (nowMs: number): void => {
+    const elapsed = nowMs - this.startTimeMs;
     if (elapsed < COUNTDOWN_MS) {
       const remaining = COUNTDOWN_MS - elapsed;
       const label = remaining > 2000 ? '3' : remaining > 1000 ? '2' : '1';
@@ -177,7 +208,7 @@ export class LocalGameController implements GameController {
       m.steerAngle = car.steerInput * 0.42;
     }
 
-    this.syncRenderCars();
+    this.captureTickStates(false);
 
     if (!this.finishedEmitted && this.sim.getProgress(this.localPlayerId)?.finished) {
       this.finishedEmitted = true;
@@ -188,10 +219,41 @@ export class LocalGameController implements GameController {
     }
   };
 
-  private syncRenderCars(): void {
+  private captureTickStates(resetPrev: boolean): void {
+    for (const m of this.metas) {
+      const next = this.sim.getCarState(m.id);
+      if (!next) continue;
+      const prev = this.currStates.get(m.id);
+      if (resetPrev || !prev) {
+        this.prevStates.set(m.id, { ...next });
+      } else {
+        // Snap prev on respawn teleport (> 6m jump)
+        const jumpSq = (next.x - prev.x) ** 2 + (next.z - prev.z) ** 2;
+        this.prevStates.set(m.id, jumpSq > 36 ? { ...next } : { ...prev });
+      }
+      this.currStates.set(m.id, { ...next });
+    }
+  }
+
+  private syncRenderCars(alpha: number): void {
+    const t = Math.max(0, Math.min(1, alpha));
     const snap = this.sim.getSnapshot(Date.now());
     this.renderCars = snap.players.map((p) => {
       const meta = this.metas.find((m) => m.id === p.id)!;
+      const prev = this.prevStates.get(p.id) ?? p.state;
+      const curr = this.currStates.get(p.id) ?? p.state;
+      const interpState: CarState = {
+        ...curr,
+        x: lerp(prev.x, curr.x, t),
+        z: lerp(prev.z, curr.z, t),
+        yaw: lerpAngle(prev.yaw, curr.yaw, t),
+        vx: lerp(prev.vx, curr.vx, t),
+        vz: lerp(prev.vz, curr.vz, t),
+        yawRate: lerp(prev.yawRate, curr.yawRate, t),
+        slipAngle: lerp(prev.slipAngle, curr.slipAngle, t),
+        lateralG: lerp(prev.lateralG, curr.lateralG, t),
+        weightTransfer: lerp(prev.weightTransfer, curr.weightTransfer, t),
+      };
       return {
         id: p.id,
         nickname: meta.nickname,
@@ -199,7 +261,7 @@ export class LocalGameController implements GameController {
         color: meta.color,
         vinyl: meta.vinyl,
         isLocal: p.id === this.localPlayerId,
-        state: p.state,
+        state: interpState,
         progress: p.progress,
         place: p.place,
         steerAngle: meta.steerAngle,
@@ -210,7 +272,9 @@ export class LocalGameController implements GameController {
   }
 
   updateRender(_dt: number): void {
-    // Fixed interval drives sim steadily regardless of render FPS
+    this.advanceSimulation(performance.now());
+    const alpha = this.sim.started ? Math.max(0, Math.min(1, this.accumulatorS / TICK_DT)) : 1;
+    this.syncRenderCars(alpha);
   }
 
   getRenderCars(): readonly RenderCarState[] {

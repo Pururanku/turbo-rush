@@ -30,6 +30,7 @@ declare global {
       localState: { x: number; z: number; yaw: number; speed: number; drifting: boolean } | null;
       remotes: { id: string; x: number; z: number }[];
       results: unknown;
+      cameraSamples?: { dt: number; speed: number; dist: number; fov: number; camY: number }[];
     };
   }
 }
@@ -149,6 +150,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
 
       if (isTestHooksEnabled()) {
         const all = controller.getRenderCars();
+        const prevSamples = window.__TURBO_RUSH__?.cameraSamples ?? [];
         window.__TURBO_RUSH__ = {
           phase: hud.phaseLabel ?? 'unknown',
           localState: local
@@ -164,6 +166,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
             .filter((c) => !c.isLocal)
             .map((c) => ({ id: c.id, x: c.state.x, z: c.state.z })),
           results: controller.getResults(),
+          cameraSamples: prevSamples,
         };
       }
     }, 100);

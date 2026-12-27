@@ -1,11 +1,12 @@
 import {
   TICK_DT,
-  TICK_RATE,
   computeAutopilotInput,
   createInitialCarState,
   createInitialProgress,
   getTrack,
   getVehicleDef,
+  lerp,
+  lerpAngle,
   normalizeAngle,
   stepCar,
   type BuiltTrack,
@@ -56,10 +57,14 @@ export class NetGameController implements GameController {
   private buffer = new SnapshotBuffer();
 
   private predictedLocal: CarState;
+  private prevPredictedLocal: CarState;
+  private accumulatorS = 0;
+  private lastStepPerfMs = 0;
   private localProgress: RacerProgress = createInitialProgress(0);
   private localPlace = 1;
   private visualErrorX = 0;
   private visualErrorZ = 0;
+  private visualErrorYaw = 0;
   private lastReconcileErrM = 0;
   private lastRespawnCount = 0;
 
@@ -108,7 +113,9 @@ export class NetGameController implements GameController {
       slot.trackIndex,
       veh.nitroCapacity,
     );
-    this.syncRenderCars();
+    this.prevPredictedLocal = { ...this.predictedLocal };
+    this.lastStepPerfMs = performance.now();
+    this.syncRenderCars(1);
   }
 
   start(): void {
@@ -122,7 +129,15 @@ export class NetGameController implements GameController {
     // Notify server this client's 3D scene is ready
     this.socket.emit('race:loaded');
 
-    this.intervalId = window.setInterval(this.fixedTick, Math.round(1000 / TICK_RATE));
+    this.lastStepPerfMs = performance.now();
+    this.accumulatorS = 0;
+    // Background-tab fallback so network inputs continue at 30 Hz even if rAF is throttled
+    this.intervalId = window.setInterval(() => {
+      if (performance.now() - this.lastStepPerfMs > 80) {
+        this.advanceSimulation(performance.now());
+        this.syncRenderCars(1);
+      }
+    }, 50);
   }
 
   dispose(): void {
@@ -187,8 +202,9 @@ export class NetGameController implements GameController {
     this.localProgress = me.progress;
     this.localPlace = me.place;
 
-    const oldX = this.predictedLocal.x;
-    const oldZ = this.predictedLocal.z;
+    const oldX = this.predictedLocal.x + this.visualErrorX;
+    const oldZ = this.predictedLocal.z + this.visualErrorZ;
+    const oldYaw = normalizeAngle(this.predictedLocal.yaw + this.visualErrorYaw);
     const respawned = me.progress.respawnCount !== this.lastRespawnCount;
     this.lastRespawnCount = me.progress.respawnCount;
 
@@ -206,19 +222,50 @@ export class NetGameController implements GameController {
 
     const errX = oldX - reconciled.x;
     const errZ = oldZ - reconciled.z;
+    const errYaw = normalizeAngle(oldYaw - reconciled.yaw);
     const errDist = Math.hypot(errX, errZ);
     this.lastReconcileErrM = errDist;
 
-    if (respawned || errDist > 5.0) {
+    if (respawned || errDist > 6.0) {
       this.visualErrorX = 0;
       this.visualErrorZ = 0;
+      this.visualErrorYaw = 0;
+      this.prevPredictedLocal = { ...reconciled };
     } else {
+      // Absorb reconciliation error smoothly without snapping the car or chase camera
       this.visualErrorX = errX;
       this.visualErrorZ = errZ;
+      this.visualErrorYaw = errYaw;
+      // Keep prevPredictedLocal offset aligned so sub-tick interpolation never jumps
+      const shiftX = reconciled.x - this.predictedLocal.x;
+      const shiftZ = reconciled.z - this.predictedLocal.z;
+      const shiftYaw = normalizeAngle(reconciled.yaw - this.predictedLocal.yaw);
+      this.prevPredictedLocal = {
+        ...this.prevPredictedLocal,
+        x: this.prevPredictedLocal.x + shiftX,
+        z: this.prevPredictedLocal.z + shiftZ,
+        yaw: normalizeAngle(this.prevPredictedLocal.yaw + shiftYaw),
+      };
     }
 
     this.predictedLocal = reconciled;
   };
+
+  private advanceSimulation(nowMs: number): void {
+    const elapsedS = Math.min(0.1, Math.max(0, (nowMs - this.lastStepPerfMs) / 1000));
+    this.lastStepPerfMs = nowMs;
+    this.accumulatorS += elapsedS;
+
+    let steps = 0;
+    while (this.accumulatorS >= TICK_DT && steps < 4) {
+      this.fixedTick();
+      this.accumulatorS -= TICK_DT;
+      steps += 1;
+    }
+    if (this.accumulatorS >= TICK_DT) {
+      this.accumulatorS = this.accumulatorS % TICK_DT;
+    }
+  }
 
   private fixedTick = (): void => {
     const serverNow = this.clockSync.serverNow();
@@ -230,11 +277,12 @@ export class NetGameController implements GameController {
         this.lastCountdownLabel = label;
         this.opts.onCountdownBeep?.(label);
       }
-      this.syncRenderCars();
       return;
     }
 
     if (this.raceStarted && !this.localProgress.finished && !this.localProgress.dnf) {
+      this.prevPredictedLocal = { ...this.predictedLocal };
+
       this.seq += 1;
       const frame = this.autopilot
         ? computeAutopilotInput(this.predictedLocal, this.track, this.seq, 0)
@@ -258,33 +306,56 @@ export class NetGameController implements GameController {
         this.handlingMode,
       ).state;
       this.steerAngles.set(this.localPlayerId, frame.steer * 0.45);
+    } else if (this.raceStarted) {
+      this.prevPredictedLocal = { ...this.predictedLocal };
     }
-
-    this.syncRenderCars();
   };
 
   updateRender(dt: number): void {
-    // Decay visual reconciliation offset smoothly
-    const decay = Math.exp(-dt * 10);
+    this.advanceSimulation(performance.now());
+
+    // Decay visual reconciliation position & yaw offsets smoothly
+    const decay = Math.exp(-dt * 9);
     this.visualErrorX *= decay;
     this.visualErrorZ *= decay;
-    if (Math.abs(this.visualErrorX) < 0.01) this.visualErrorX = 0;
-    if (Math.abs(this.visualErrorZ) < 0.01) this.visualErrorZ = 0;
+    this.visualErrorYaw *= decay;
+    if (Math.abs(this.visualErrorX) < 0.005) this.visualErrorX = 0;
+    if (Math.abs(this.visualErrorZ) < 0.005) this.visualErrorZ = 0;
+    if (Math.abs(this.visualErrorYaw) < 0.002) this.visualErrorYaw = 0;
 
-    this.syncRenderCars();
+    const alpha =
+      this.raceStarted && !this.localProgress.finished && !this.localProgress.dnf
+        ? Math.max(0, Math.min(1, this.accumulatorS / TICK_DT))
+        : 1;
+    this.syncRenderCars(alpha);
   }
 
-  private syncRenderCars(): void {
+  private syncRenderCars(alpha: number): void {
+    const t = Math.max(0, Math.min(1, alpha));
     const serverNow = this.clockSync.serverNow();
     const out: RenderCarState[] = [];
 
     this.room.players.forEach((p, idx) => {
       const isLocal = p.id === this.localPlayerId;
       if (isLocal) {
+        const interpX = lerp(this.prevPredictedLocal.x, this.predictedLocal.x, t);
+        const interpZ = lerp(this.prevPredictedLocal.z, this.predictedLocal.z, t);
+        const interpYaw = lerpAngle(this.prevPredictedLocal.yaw, this.predictedLocal.yaw, t);
         const displayState: CarState = {
           ...this.predictedLocal,
-          x: this.predictedLocal.x + this.visualErrorX,
-          z: this.predictedLocal.z + this.visualErrorZ,
+          x: interpX + this.visualErrorX,
+          z: interpZ + this.visualErrorZ,
+          yaw: normalizeAngle(interpYaw + this.visualErrorYaw),
+          vx: lerp(this.prevPredictedLocal.vx, this.predictedLocal.vx, t),
+          vz: lerp(this.prevPredictedLocal.vz, this.predictedLocal.vz, t),
+          yawRate: lerp(this.prevPredictedLocal.yawRate, this.predictedLocal.yawRate, t),
+          slipAngle: lerp(this.prevPredictedLocal.slipAngle, this.predictedLocal.slipAngle, t),
+          lateralG: lerp(this.prevPredictedLocal.lateralG, this.predictedLocal.lateralG, t),
+          weightTransfer: lerp(
+            this.prevPredictedLocal.weightTransfer,
+            this.predictedLocal.weightTransfer,
+            t,
+          ),
         };
         out.push({
           id: p.id,

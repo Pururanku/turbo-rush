@@ -13,6 +13,7 @@ export function PauseMenu({ onResume, onReset, onLeave }: PauseMenuProps) {
   const preset = useSettingsStore((s) => s.graphicsPreset);
   const applyPreset = useSettingsStore((s) => s.applyPreset);
   const reducedMotion = useSettingsStore((s) => s.reducedMotion);
+  const cameraShakeEnabled = useSettingsStore((s) => s.cameraShakeEnabled);
   const sfxEnabled = useSettingsStore((s) => s.sfxEnabled);
   const engineEnabled = useSettingsStore((s) => s.engineEnabled);
   const musicEnabled = useSettingsStore((s) => s.musicEnabled);
@@ -47,6 +48,14 @@ export function PauseMenu({ onResume, onReset, onLeave }: PauseMenuProps) {
           </div>
 
           <div className="flex flex-wrap gap-4 text-xs">
+            <label className="flex cursor-pointer items-center gap-2">
+              <input
+                type="checkbox"
+                checked={cameraShakeEnabled}
+                onChange={(e) => updateSettings({ cameraShakeEnabled: e.target.checked })}
+              />
+              Camera Shake
+            </label>
             <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"

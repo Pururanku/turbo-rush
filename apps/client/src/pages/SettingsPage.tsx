@@ -108,6 +108,14 @@ export function SettingsPage() {
                 />
               </label>
               <label className="flex cursor-pointer items-center justify-between">
+                <span>Camera Shake</span>
+                <input
+                  type="checkbox"
+                  checked={s.cameraShakeEnabled}
+                  onChange={(e) => s.updateSettings({ cameraShakeEnabled: e.target.checked })}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
                 <span>Reduced Motion</span>
                 <input
                   type="checkbox"
@@ -181,15 +189,51 @@ export function SettingsPage() {
             </div>
 
             <div className="space-y-2 text-xs">
+              <div className="font-semibold uppercase tracking-wider text-[#E9AA54]">
+                Chase Camera Tuning
+              </div>
               <label className="flex items-center justify-between gap-2">
-                <span>Chase Camera Distance ({s.chaseDistance.toFixed(2)}×)</span>
+                <span>Distance ({s.chaseDistance.toFixed(2)}×)</span>
                 <input
                   type="range"
-                  min={0.85}
-                  max={1.25}
+                  min={0.8}
+                  max={1.35}
                   step={0.05}
                   value={s.chaseDistance}
                   onChange={(e) => s.updateSettings({ chaseDistance: Number(e.target.value) })}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2">
+                <span>Height ({s.chaseHeight.toFixed(2)}×)</span>
+                <input
+                  type="range"
+                  min={0.8}
+                  max={1.35}
+                  step={0.05}
+                  value={s.chaseHeight}
+                  onChange={(e) => s.updateSettings({ chaseHeight: Number(e.target.value) })}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2">
+                <span>Stiffness ({s.chaseStiffness.toFixed(2)}×)</span>
+                <input
+                  type="range"
+                  min={0.5}
+                  max={1.8}
+                  step={0.05}
+                  value={s.chaseStiffness}
+                  onChange={(e) => s.updateSettings({ chaseStiffness: Number(e.target.value) })}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2">
+                <span>Damping ({s.chaseDamping.toFixed(2)}×)</span>
+                <input
+                  type="range"
+                  min={0.6}
+                  max={1.5}
+                  step={0.05}
+                  value={s.chaseDamping}
+                  onChange={(e) => s.updateSettings({ chaseDamping: Number(e.target.value) })}
                 />
               </label>
               <label className="flex items-center justify-between gap-2">
