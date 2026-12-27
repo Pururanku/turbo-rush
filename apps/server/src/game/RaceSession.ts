@@ -81,6 +81,7 @@ export class RaceSession {
     this.hooks.onRoomUpdate(this.room);
     this.hooks.onLoad(this.room.code, {
       trackId: this.room.settings.trackId,
+      timeOfDay: this.room.settings.timeOfDay,
       laps: this.room.settings.laps,
       grid: this.grid,
     });
@@ -250,6 +251,7 @@ export class RaceSession {
     return {
       loadPayload: {
         trackId: this.room.settings.trackId,
+        timeOfDay: this.room.settings.timeOfDay,
         laps: this.room.settings.laps,
         grid: this.grid,
       },

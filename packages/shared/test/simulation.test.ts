@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   CAR_RADIUS,
   CHECKPOINT_COUNT,
-  NEON_CIRCUIT,
+  KUROYAMA_PASS,
   RaceSimulation,
   TICK_DT,
   VEHICLE_LIST,
@@ -19,9 +19,9 @@ import {
   isInputFrame,
 } from '../src';
 
-describe('Neon Circuit track geometry', () => {
+describe('Kuroyama Mountain Pass track geometry', () => {
   it('is closed with 8 ordered checkpoints and valid spawn slots', () => {
-    const { samples, checkpoints, spawnSlots, length, halfWidth } = NEON_CIRCUIT;
+    const { samples, checkpoints, spawnSlots, length, halfWidth } = KUROYAMA_PASS;
     expect(samples.length).toBeGreaterThan(400);
     expect(length).toBeGreaterThan(1000);
     expect(checkpoints).toHaveLength(CHECKPOINT_COUNT);
@@ -37,7 +37,7 @@ describe('Neon Circuit track geometry', () => {
   });
 
   it('does not self-intersect', () => {
-    const { samples, halfWidth } = NEON_CIRCUIT;
+    const { samples, halfWidth } = KUROYAMA_PASS;
     const minDist = halfWidth * 2;
     const neighborWindow = 30;
     const n = samples.length;
@@ -53,16 +53,16 @@ describe('Neon Circuit track geometry', () => {
 });
 
 describe('Vehicle physics (stepCar)', () => {
-  const velocity = getVehicleDef('velocity');
+  const velocity = getVehicleDef('hachiro');
 
   it('does not move when frozen', () => {
-    const slot = NEON_CIRCUIT.spawnSlots[0];
+    const slot = KUROYAMA_PASS.spawnSlots[0];
     const car = createInitialCarState(slot.x, slot.z, slot.yaw, slot.trackIndex, velocity.nitroCapacity);
     const res = stepCar(
       car,
       { seq: 1, throttle: 1, brake: 0, steer: 0.5, handbrake: false, nitro: true },
       velocity,
-      NEON_CIRCUIT,
+      KUROYAMA_PASS,
       TICK_DT,
       true,
     );
@@ -73,7 +73,7 @@ describe('Vehicle physics (stepCar)', () => {
   });
 
   it('accelerates forward and respects hard speed cap', () => {
-    const slot = NEON_CIRCUIT.spawnSlots[0];
+    const slot = KUROYAMA_PASS.spawnSlots[0];
     let car = createInitialCarState(slot.x, slot.z, slot.yaw, slot.trackIndex, velocity.nitroCapacity);
     let maxSpeedSeen = 0;
     for (let i = 0; i < 300; i++) {
@@ -81,7 +81,7 @@ describe('Vehicle physics (stepCar)', () => {
         car,
         { seq: i, throttle: 1, brake: 0, steer: 0, handbrake: false, nitro: true },
         velocity,
-        NEON_CIRCUIT,
+        KUROYAMA_PASS,
         TICK_DT,
         false,
       ).state;
@@ -99,9 +99,9 @@ describe('Vehicle physics (stepCar)', () => {
       return seed / 0xffffffff;
     };
 
-    const slot = NEON_CIRCUIT.spawnSlots[0];
+    const slot = KUROYAMA_PASS.spawnSlots[0];
     let car = createInitialCarState(slot.x, slot.z, slot.yaw, slot.trackIndex, velocity.nitroCapacity);
-    const maxLat = NEON_CIRCUIT.halfWidth - CAR_RADIUS + 0.02;
+    const maxLat = KUROYAMA_PASS.halfWidth - CAR_RADIUS + 0.02;
 
     for (let i = 0; i < 20_000; i++) {
       const res = stepCar(
@@ -115,7 +115,7 @@ describe('Vehicle physics (stepCar)', () => {
           nitro: rng() > 0.7,
         },
         velocity,
-        NEON_CIRCUIT,
+        KUROYAMA_PASS,
         TICK_DT,
         false,
       );
@@ -125,7 +125,7 @@ describe('Vehicle physics (stepCar)', () => {
       expect(Number.isFinite(car.yaw)).toBe(true);
       expect(Number.isFinite(car.vx)).toBe(true);
       expect(Number.isFinite(car.vz)).toBe(true);
-      const nearest = nearestSample(NEON_CIRCUIT, car.x, car.z, car.trackIndex);
+      const nearest = nearestSample(KUROYAMA_PASS, car.x, car.z, car.trackIndex);
       expect(Math.abs(nearest.lateral)).toBeLessThanOrEqual(maxLat);
     }
   });
@@ -134,8 +134,8 @@ describe('Vehicle physics (stepCar)', () => {
 describe('Progress, checkpoints, and standings', () => {
   it('ignores skipped checkpoints and wrong-way start crossings', () => {
     let p = createInitialProgress(0);
-    const g0 = NEON_CIRCUIT.checkpoints[0];
-    const g3 = NEON_CIRCUIT.checkpoints[3];
+    const g0 = KUROYAMA_PASS.checkpoints[0];
+    const g3 = KUROYAMA_PASS.checkpoints[3];
 
     // Wrong-way crossing across gate 0
     const rev = updateProgress(
@@ -147,7 +147,7 @@ describe('Progress, checkpoints, and standings', () => {
       -g0.tx * 10,
       -g0.tz * 10,
       g0.sampleIndex,
-      NEON_CIRCUIT,
+      KUROYAMA_PASS,
       3,
       1000,
       0,
@@ -166,7 +166,7 @@ describe('Progress, checkpoints, and standings', () => {
       g0.tx * 20,
       g0.tz * 20,
       g0.sampleIndex,
-      NEON_CIRCUIT,
+      KUROYAMA_PASS,
       3,
       2000,
       0,
@@ -187,7 +187,7 @@ describe('Progress, checkpoints, and standings', () => {
       g3.tx * 20,
       g3.tz * 20,
       g3.sampleIndex,
-      NEON_CIRCUIT,
+      KUROYAMA_PASS,
       3,
       5000,
       0,
@@ -226,9 +226,9 @@ describe('Autopilot balance & 3-lap completion', () => {
 
     for (const v of VEHICLE_LIST) {
       const sim = new RaceSimulation(
-        NEON_CIRCUIT,
+        KUROYAMA_PASS,
         3,
-        [{ id: 'bot', nickname: v.name, vehicleId: v.id, color: '#00E5FF', slot: 0 }],
+        [{ id: 'bot', nickname: v.name, vehicleId: v.id, color: '#F4F0E8', slot: 0 }],
         'TEST',
       );
       sim.setStarted(true);
@@ -236,7 +236,7 @@ describe('Autopilot balance & 3-lap completion', () => {
       let finished = false;
       for (let t = 0; t < maxTicks; t++) {
         const car = sim.getCarState('bot')!;
-        sim.queueInput('bot', computeAutopilotInput(car, NEON_CIRCUIT, t + 1));
+        sim.queueInput('bot', computeAutopilotInput(car, KUROYAMA_PASS, t + 1));
         sim.step(TICK_DT);
         if (sim.getProgress('bot')!.finished) {
           times[v.id] = sim.getProgress('bot')!.finishTimeMs!;

@@ -8,10 +8,15 @@ export interface CarState {
   vx: number;
   vz: number;
   yawRate: number;
-  nitro: number;
+  nitro: number; // Turbo Boost pressure reserve
   nitroCooldown: number;
   boostTimer: number;
   drifting: boolean;
+  braking: boolean;
+  reversing: boolean;
+  steerInput: number; // -1..1 for wheel animation & body roll
+  gear: number; // 1..5 (0 = R)
+  rpm: number; // 1000..8500
   trackIndex: number;
 }
 

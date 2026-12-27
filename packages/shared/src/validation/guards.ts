@@ -7,18 +7,24 @@ import {
   NICKNAME_MIN,
   ROOM_CODE_ALPHABET,
   ROOM_CODE_LENGTH,
+  TIME_OF_DAY_OPTIONS,
   VEHICLE_COLORS,
+  VINYL_STYLES,
+  type TimeOfDay,
   type TrackId,
   type VehicleColor,
+  type VinylStyle,
 } from '../constants/game';
 import { MAX_INPUT_SEQ } from '../constants/network';
 import type { InputFrame } from '../types/input';
 import type { MatchSettings } from '../types/room';
 import type { VehicleId } from '../types/vehicle';
 
-const VALID_VEHICLE_IDS = new Set<string>(['velocity', 'phantom', 'titan']);
+const VALID_VEHICLE_IDS = new Set<string>(['hachiro', 'kage', 'raijin']);
 const VALID_COLORS = new Set<string>(VEHICLE_COLORS);
-const VALID_TRACK_IDS = new Set<string>(['neon-circuit']);
+const VALID_VINYLS = new Set<string>(VINYL_STYLES);
+const VALID_TIMES = new Set<string>(TIME_OF_DAY_OPTIONS);
+const VALID_TRACK_IDS = new Set<string>(['kuroyama-pass']);
 const ROOM_CODE_REGEX = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
 const NICKNAME_ALLOWED = /^[A-Za-z0-9 _.-]+$/;
 
@@ -28,7 +34,6 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
 
 export function normalizeNickname(raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
-  // Strip ASCII control characters using character code filtering
   let cleaned = '';
   for (let i = 0; i < raw.length; i++) {
     const code = raw.charCodeAt(i);
@@ -55,6 +60,14 @@ export function isVehicleId(value: unknown): value is VehicleId {
 
 export function isColor(value: unknown): value is VehicleColor {
   return typeof value === 'string' && VALID_COLORS.has(value);
+}
+
+export function isVinylStyle(value: unknown): value is VinylStyle {
+  return typeof value === 'string' && VALID_VINYLS.has(value);
+}
+
+export function isTimeOfDay(value: unknown): value is TimeOfDay {
+  return typeof value === 'string' && VALID_TIMES.has(value);
 }
 
 export function isTrackId(value: unknown): value is TrackId {
@@ -91,6 +104,10 @@ export function sanitizePartialSettings(
   if ('trackId' in raw && raw.trackId !== undefined) {
     if (!isTrackId(raw.trackId)) return null;
     out.trackId = raw.trackId;
+  }
+  if ('timeOfDay' in raw && raw.timeOfDay !== undefined) {
+    if (!isTimeOfDay(raw.timeOfDay)) return null;
+    out.timeOfDay = raw.timeOfDay;
   }
   if ('laps' in raw && raw.laps !== undefined) {
     if (

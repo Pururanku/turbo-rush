@@ -157,6 +157,7 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
         nickname: parsed.data.nickname,
         vehicleId: parsed.data.vehicleId,
         color: parsed.data.color,
+        vinyl: parsed.data.vinyl,
       });
       if (!joined.ok) {
         ack?.(ackErr(joined.code, joined.message));
@@ -259,6 +260,7 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       }
       found.player.vehicleId = parsed.data.vehicleId;
       found.player.color = parsed.data.color;
+      found.player.vinyl = parsed.data.vinyl;
       ack?.(ackOk(found.room.toState()));
       ctx.io.to(found.room.code).emit('room:update', found.room.toState());
     } catch (err) {

@@ -5,6 +5,7 @@ import {
   type MatchSettings,
   type VehicleColor,
   type VehicleId,
+  type VinylStyle,
 } from '@turbo-rush/shared';
 import { Room, type RoomPlayer } from './Room';
 
@@ -14,6 +15,7 @@ export interface JoinArgs {
   nickname: string;
   vehicleId: VehicleId;
   color: VehicleColor;
+  vinyl?: VinylStyle;
 }
 
 export class RoomManager {
@@ -62,6 +64,7 @@ export class RoomManager {
         nickname: args.nickname,
         vehicleId: args.vehicleId,
         color: args.color,
+        vinyl: args.vinyl ?? 'two-tone',
         ready: false,
         connected: true,
         rematch: false,
@@ -104,6 +107,7 @@ export class RoomManager {
       nickname: args.nickname,
       vehicleId: args.vehicleId,
       color: args.color,
+      vinyl: args.vinyl ?? 'two-tone',
       ready: false,
       connected: true,
       rematch: false,

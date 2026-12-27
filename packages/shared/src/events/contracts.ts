@@ -1,4 +1,4 @@
-import type { TrackId, VehicleColor } from '../constants/game';
+import type { TimeOfDay, TrackId, VehicleColor, VinylStyle } from '../constants/game';
 import type { InputFrame } from '../types/input';
 import type { RaceEvent, RaceResults, Snapshot } from '../types/race';
 import type { MatchSettings, RoomState } from '../types/room';
@@ -31,6 +31,7 @@ export interface RoomCreatePayload {
   nickname: string;
   vehicleId: VehicleId;
   color: VehicleColor;
+  vinyl?: VinylStyle;
 }
 
 export interface RoomJoinPayload {
@@ -38,6 +39,7 @@ export interface RoomJoinPayload {
   nickname: string;
   vehicleId: VehicleId;
   color: VehicleColor;
+  vinyl?: VinylStyle;
 }
 
 export interface RoomJoinedData {
@@ -48,6 +50,7 @@ export interface RoomJoinedData {
 export interface PlayerUpdatePayload {
   vehicleId: VehicleId;
   color: VehicleColor;
+  vinyl?: VinylStyle;
 }
 
 export interface PlayerReadyPayload {
@@ -65,6 +68,7 @@ export interface NetPongData {
 
 export interface RaceLoadPayload {
   trackId: TrackId;
+  timeOfDay: TimeOfDay;
   laps: number;
   grid: { playerId: string; slot: number }[];
 }

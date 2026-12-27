@@ -49,14 +49,14 @@ describe('Socket.IO server integration', () => {
     clients.push(a, b);
 
     const createRes = await new Promise<Ack<RoomJoinedData>>((resolve) => {
-      a.emit('room:create', { nickname: 'Alpha', vehicleId: 'velocity', color: '#00E5FF' }, resolve);
+      a.emit('room:create', { nickname: 'Alpha', vehicleId: 'hachiro', color: '#F4F0E8' }, resolve);
     });
     expect(createRes.ok).toBe(true);
     if (!createRes.ok) return;
     const code = createRes.data.room.code;
 
     const joinRes = await new Promise<Ack<RoomJoinedData>>((resolve) => {
-      b.emit('room:join', { code, nickname: 'Bravo', vehicleId: 'phantom', color: '#8B5CF6' }, resolve);
+      b.emit('room:join', { code, nickname: 'Bravo', vehicleId: 'kage', color: '#D92C32' }, resolve);
     });
     expect(joinRes.ok).toBe(true);
     if (!joinRes.ok) return;
@@ -97,13 +97,13 @@ describe('Socket.IO server integration', () => {
 
     // Malformed room:join code
     const badJoin = await new Promise<Ack<RoomJoinedData>>((resolve) => {
-      c.emit('room:join', { code: 'bad!', nickname: 'Valid', vehicleId: 'velocity', color: '#00E5FF' }, resolve);
+      c.emit('room:join', { code: 'bad!', nickname: 'Valid', vehicleId: 'hachiro', color: '#F4F0E8' }, resolve);
     });
     expect(badJoin.ok).toBe(false);
     if (!badJoin.ok) expect(badJoin.error.code).toBe('INVALID_ROOM_CODE');
 
     // Missing ack should not crash server
-    (c as unknown as Socket).emit('room:create', { nickname: 'NoAck', vehicleId: 'velocity', color: '#00E5FF' });
+    (c as unknown as Socket).emit('room:create', { nickname: 'NoAck', vehicleId: 'hachiro', color: '#F4F0E8' });
     (c as unknown as Socket).emit('player:input', { seq: -999, throttle: 9, steer: Number.NaN });
 
     // Flood inputs to verify rate limiting does not crash server

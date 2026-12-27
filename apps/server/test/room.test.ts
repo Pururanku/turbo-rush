@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  NEON_CIRCUIT,
+  KUROYAMA_PASS,
   RECONNECT_GRACE_MS,
   TICK_DT,
   computeAutopilotInput,
@@ -14,8 +14,8 @@ const pArgs = (n: string, tok = 'a'.repeat(32)) => ({
   socketId: `sock_${n}`,
   playerToken: tok,
   nickname: n,
-  vehicleId: 'velocity' as const,
-  color: '#00E5FF' as const,
+  vehicleId: 'hachiro' as const,
+  color: '#F4F0E8' as const,
 });
 
 describe('RoomManager & Room state machine', () => {
@@ -103,11 +103,11 @@ describe('RaceSession lifecycle with FakeClock', () => {
     const rm = new RoomManager(finishTimeoutSec);
     const { room, player: a } = rm.createRoom({
       ...pArgs('Alpha', 'a'.repeat(32)),
-      vehicleId: 'phantom',
+      vehicleId: 'kage',
     });
     const j = rm.joinRoom(room.code, {
       ...pArgs('Bravo', 'b'.repeat(32)),
-      vehicleId: 'titan',
+      vehicleId: 'raijin',
     });
     if (!j.ok) throw new Error('join failed');
     const b = j.player;
@@ -147,8 +147,8 @@ describe('RaceSession lifecycle with FakeClock', () => {
     for (let t = 0; t < 30 * 120 && room.phase !== 'results'; t++) {
       const ca = session.sim.getCarState(a.id)!;
       const cb = session.sim.getCarState(b.id)!;
-      session.queueInput(a.id, computeAutopilotInput(ca, NEON_CIRCUIT, t + 1, 0));
-      session.queueInput(b.id, computeAutopilotInput(cb, NEON_CIRCUIT, t + 1, 0));
+      session.queueInput(a.id, computeAutopilotInput(ca, KUROYAMA_PASS, t + 1, 0));
+      session.queueInput(b.id, computeAutopilotInput(cb, KUROYAMA_PASS, t + 1, 0));
       session.tickOnce();
     }
 
@@ -174,7 +174,7 @@ describe('RaceSession lifecycle with FakeClock', () => {
     // Only Alpha drives; Bravo sits idle
     for (let t = 0; t < 30 * 90 && room.phase === 'racing'; t++) {
       const ca = session.sim.getCarState(a.id)!;
-      session.queueInput(a.id, computeAutopilotInput(ca, NEON_CIRCUIT, t + 1, 0));
+      session.queueInput(a.id, computeAutopilotInput(ca, KUROYAMA_PASS, t + 1, 0));
       session.tickOnce();
     }
     expect(room.phase).toBe('finishing');

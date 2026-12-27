@@ -1,15 +1,17 @@
-export type VehicleId = 'velocity' | 'phantom' | 'titan';
+export type VehicleId = 'hachiro' | 'kage' | 'raijin';
 
 export interface VehicleStats {
   topSpeed: number; // 1..10 normalized display rating
   acceleration: number;
   handling: number;
-  nitro: number;
+  boost: number;
 }
 
 export interface VehicleDefinition {
   id: VehicleId;
   name: string;
+  jpLabel: string;
+  category: string;
   tagline: string;
   maxSpeed: number; // m/s
   accel: number; // m/s^2
@@ -17,5 +19,6 @@ export interface VehicleDefinition {
   grip: number; // lateral damping coefficient
   nitroCapacity: number;
   mass: number;
+  hasPopUpLights: boolean;
   stats: VehicleStats;
 }

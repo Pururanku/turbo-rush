@@ -8,7 +8,7 @@ export * from './events/contracts';
 export * from './vehicles/definitions';
 export * from './tracks/spline';
 export * from './tracks/buildTrack';
-export * from './tracks/neonCircuit';
+export * from './tracks/kuroyamaPass';
 export * from './tracks/query';
 export * from './simulation/vehicle';
 export * from './simulation/collisions';

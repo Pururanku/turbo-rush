@@ -23,22 +23,40 @@ export const NICKNAME_MAX = 16;
 export const ROOM_CODE_LENGTH = 6;
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
-export const CAR_RADIUS = 2.0;
-export const TRACK_HALF_WIDTH = 11.0;
+export const CAR_RADIUS = 1.95;
+export const TRACK_HALF_WIDTH = 9.5;
 export const CHECKPOINT_COUNT = 8;
 
 export const VEHICLE_COLORS = [
-  '#00E5FF', // Electric Cyan
-  '#8B5CF6', // Neon Purple
-  '#FF6B35', // Racing Orange
-  '#F5F7FA', // Frost White
-  '#FF2E88', // Cyber Magenta
-  '#39FF14', // Neon Lime
+  '#F4F0E8', // Racing Ivory
+  '#D92C32', // Crimson Red
+  '#17243B', // Midnight Blue
+  '#263E34', // Forest Green
+  '#E9AA54', // Warm Amber
+  '#3A404B', // Gunmetal Slate
 ] as const;
 
 export type VehicleColor = (typeof VEHICLE_COLORS)[number];
-export type TrackId = 'neon-circuit';
 
-export const AVAILABLE_TRACKS: readonly { id: TrackId; name: string; enabled: boolean }[] = [
-  { id: 'neon-circuit', name: 'Neon Circuit', enabled: true },
+export const VINYL_STYLES = [
+  'two-tone',
+  'clean',
+  'racing-stripe',
+  'touge-club',
+] as const;
+
+export type VinylStyle = (typeof VINYL_STYLES)[number];
+
+export const TIME_OF_DAY_OPTIONS = ['midnight', 'twilight', 'overcast'] as const;
+export type TimeOfDay = (typeof TIME_OF_DAY_OPTIONS)[number];
+
+export type TrackId = 'kuroyama-pass';
+
+export const AVAILABLE_TRACKS: readonly { id: TrackId; name: string; subtitle: string; enabled: boolean }[] = [
+  {
+    id: 'kuroyama-pass',
+    name: 'Kuroyama Mountain Pass',
+    subtitle: '黒山峠 · Technical Touge Circuit',
+    enabled: true,
+  },
 ];

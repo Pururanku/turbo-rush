@@ -2,12 +2,14 @@ import {
   isColor,
   isPlainObject,
   isVehicleId,
+  isVinylStyle,
   normalizeNickname,
   normalizeRoomCode,
   type Ack,
   type ErrorCode,
   type VehicleColor,
   type VehicleId,
+  type VinylStyle,
 } from '@turbo-rush/shared';
 
 export function ackErr<T>(code: ErrorCode, message: string): Ack<T> {
@@ -22,6 +24,7 @@ export interface ValidProfile {
   nickname: string;
   vehicleId: VehicleId;
   color: VehicleColor;
+  vinyl: VinylStyle;
 }
 
 export function parseProfile(
@@ -44,7 +47,8 @@ export function parseProfile(
   if (!isColor(raw.color)) {
     return { ok: false, code: 'INVALID_PAYLOAD', message: 'Invalid vehicle color' };
   }
-  return { ok: true, data: { nickname, vehicleId: raw.vehicleId, color: raw.color } };
+  const vinyl: VinylStyle = isVinylStyle(raw.vinyl) ? raw.vinyl : 'two-tone';
+  return { ok: true, data: { nickname, vehicleId: raw.vehicleId, color: raw.color, vinyl } };
 }
 
 export function parseRoomJoin(
@@ -71,7 +75,7 @@ export function parseRoomJoin(
 export function parsePlayerUpdate(
   raw: unknown,
 ):
-  | { ok: true; data: { vehicleId: VehicleId; color: VehicleColor } }
+  | { ok: true; data: { vehicleId: VehicleId; color: VehicleColor; vinyl: VinylStyle } }
   | { ok: false; code: ErrorCode; message: string } {
   if (!isPlainObject(raw)) {
     return { ok: false, code: 'INVALID_PAYLOAD', message: 'Expected an object payload' };
@@ -79,7 +83,8 @@ export function parsePlayerUpdate(
   if (!isVehicleId(raw.vehicleId) || !isColor(raw.color)) {
     return { ok: false, code: 'INVALID_PAYLOAD', message: 'Invalid vehicle or color' };
   }
-  return { ok: true, data: { vehicleId: raw.vehicleId, color: raw.color } };
+  const vinyl: VinylStyle = isVinylStyle(raw.vinyl) ? raw.vinyl : 'two-tone';
+  return { ok: true, data: { vehicleId: raw.vehicleId, color: raw.color, vinyl } };
 }
 
 export function parseReady(

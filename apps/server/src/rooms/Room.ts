@@ -10,6 +10,7 @@ import {
   type RoomState,
   type VehicleColor,
   type VehicleId,
+  type VinylStyle,
 } from '@turbo-rush/shared';
 
 export interface RoomPlayer {
@@ -19,6 +20,7 @@ export interface RoomPlayer {
   nickname: string;
   vehicleId: VehicleId;
   color: VehicleColor;
+  vinyl: VinylStyle;
   ready: boolean;
   connected: boolean;
   rematch: boolean;
@@ -48,7 +50,8 @@ export class Room {
     this.code = code;
     this.hostId = host.id;
     this.settings = {
-      trackId: 'neon-circuit',
+      trackId: 'kuroyama-pass',
+      timeOfDay: 'midnight',
       laps: DEFAULT_LAPS,
       maxPlayers: MAX_PLAYERS,
       finishTimeoutSec: defaultFinishTimeoutSec,
@@ -213,6 +216,7 @@ export class Room {
         nickname: p.nickname,
         vehicleId: p.vehicleId,
         color: p.color,
+        vinyl: p.vinyl,
         ready: p.ready,
         connected: p.connected,
         isHost: p.id === this.hostId,
