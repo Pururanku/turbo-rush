@@ -1,6 +1,6 @@
 import { CAR_RADIUS } from '../constants/game';
 import { getHandlingPreset, type HandlingMode } from '../constants/handling';
-import { findActiveBoostPad, nearestSample } from '../tracks/query';
+import { findActiveBoostPad, sampleTrackSurface } from '../tracks/query';
 import type { BuiltTrack } from '../tracks/buildTrack';
 import type { InputFrame } from '../types/input';
 import type { CarState } from '../types/race';
@@ -15,7 +15,7 @@ export interface StepCarResult {
 }
 
 /**
- * Arcade-Simulation Dual-Axle Bicycle Touge Physics Constants
+ * Arcade-Simulation Dual-Axle Bicycle Touge Physics Constants (Elevation-Aware)
  * Documented & centralized here for easy gameplay tuning.
  */
 export const PHYSICS_TUNING = {
@@ -29,7 +29,12 @@ export const PHYSICS_TUNING = {
   handbrakeBrakeDecel: 11.5, // realistic rear lockup resistance without stopping car dead
   reverseMaxSpeed: 12.0,
   rollingDrag: 0.35,
+  downhillCoastDragMult: 0.22, // allows realistic gravity coasting momentum on steep descents
   airDrag: 0.065,
+  gravityAccel: 18.0, // effective road-slope gravity (m/s^2) tuned for readable 5-11% touge grades
+  lateralSlopeGravityScale: 0.45, // cross-slope pull when sideways on steep switchbacks
+  slopeWeightTransferGain: 1.75, // slope contribution to front/rear grip load shift
+  downhillOverspeedMult: 1.12, // downhill gravity allows bounded overspeed (+12% max)
   nitroAccel: 15.0,
   nitroSpeedMult: 1.22,
   nitroConsumeRate: 34.0,
@@ -74,14 +79,21 @@ export function createInitialCarState(
   yaw: number,
   trackIndex: number,
   nitroCapacity: number,
+  y = 0,
+  pitch = 0,
 ): CarState {
   return {
     x,
+    y,
     z,
     yaw,
+    pitch,
+    roll: 0,
     vx: 0,
+    vy: 0,
     vz: 0,
     yawRate: 0,
+    slopeGradient: Math.tan(pitch),
     nitro: nitroCapacity,
     nitroCooldown: 0,
     boostTimer: 0,
@@ -103,11 +115,43 @@ export function createInitialCarState(
   };
 }
 
+function computeRoadAlignedAngles(
+  fx: number,
+  fz: number,
+  rx: number,
+  rz: number,
+  htx: number,
+  htz: number,
+  ty: number,
+  nx: number,
+  nz: number,
+  banking: number,
+): { pitch: number; roll: number; sinHeadingSlope: number; sinLatSlope: number } {
+  const sinBank = Math.sin(banking);
+  // Road height change along forward heading & right axis
+  const sinHeadingSlope = clamp(
+    (fx * htx + fz * htz) * ty - (fx * nx + fz * nz) * sinBank,
+    -0.42,
+    0.42,
+  );
+  const sinLatSlope = clamp(
+    (rx * htx + rz * htz) * ty - (rx * nx + rz * nz) * sinBank,
+    -0.42,
+    0.42,
+  );
+  return {
+    pitch: Math.asin(sinHeadingSlope),
+    roll: Math.asin(sinLatSlope),
+    sinHeadingSlope,
+    sinLatSlope,
+  };
+}
+
 /**
- * Deterministic arcade-simulation dual-axle vehicle step.
- * World-space velocity (vx, vz) persists independently of vehicle heading (yaw).
- * Turning creates real front/rear tire slip angles, progressive rear traction loss,
- * angular momentum, weight transfer, and natural countersteer stabilization.
+ * Deterministic elevation-aware road-constrained arcade-simulation vehicle step.
+ * World-space velocity persists independently of heading while road gradient
+ * projects gravity onto longitudinal & lateral axes, shifts weight transfer,
+ * and keeps vehicle elevation continuously aligned to the authoritative 3D road profile.
  */
 export function stepCar(
   car: CarState,
@@ -123,6 +167,7 @@ export function stepCar(
       state: {
         ...car,
         vx: 0,
+        vy: 0,
         vz: 0,
         yawRate: 0,
         drifting: false,
@@ -153,7 +198,7 @@ export function stepCar(
   const handbrake = input ? input.handbrake : false;
   const wantsNitro = input ? input.nitro : false;
 
-  // Smooth steering input slightly inside physics so both keyboard & network inputs transition cleanly
+  // Smooth steering input slightly inside physics so keyboard & network inputs transition cleanly
   let steerInput = car.steerInput;
   const steerStep = preset.steerSmoothRate * dt;
   if (steerInput < targetSteer) {
@@ -163,11 +208,13 @@ export function stepCar(
   }
 
   let x = car.x;
+  let y = car.y;
   let z = car.z;
   let yaw = car.yaw;
   let vx = car.vx;
   let vz = car.vz;
   let yawRate = car.yawRate;
+  let trackIndex = car.trackIndex;
   let nitro = car.nitro;
   let nitroCooldown = Math.max(0, car.nitroCooldown - dt);
   let boostTimer = Math.max(0, car.boostTimer - dt);
@@ -182,18 +229,12 @@ export function stepCar(
   let slipAngle = 0;
   let stabilizationApplied = 0;
 
-  let maxEff = vehicle.maxSpeed;
   const hardCap = vehicle.maxSpeed * PHYSICS_TUNING.hardCapMult;
   const usingNitro = wantsNitro && nitro > 0 && throttle > 0;
   if (usingNitro) {
-    maxEff = Math.max(maxEff, vehicle.maxSpeed * PHYSICS_TUNING.nitroSpeedMult);
     nitro = Math.max(0, nitro - PHYSICS_TUNING.nitroConsumeRate * dt);
     nitroCooldown = PHYSICS_TUNING.nitroCooldownS;
   }
-  if (boostTimer > 0) {
-    maxEff = Math.min(hardCap, maxEff * PHYSICS_TUNING.boostPadSpeedMult);
-  }
-  maxEff = Math.min(hardCap, maxEff);
 
   // Sub-stepped integration (60 Hz internal step) for unconditional bicycle-model stability
   const substeps = PHYSICS_TUNING.substeps;
@@ -204,6 +245,44 @@ export function stepCar(
     const fz = Math.cos(yaw);
     const rx = -fz; // right unit vector
     const rz = fx;
+
+    // Sample continuous 3D road surface at current position
+    const surf = sampleTrackSurface(track, x, z, trackIndex, y);
+    trackIndex = surf.index;
+    y = surf.y;
+
+    const { pitch: roadPitch, sinHeadingSlope, sinLatSlope } = computeRoadAlignedAngles(
+      fx,
+      fz,
+      rx,
+      rz,
+      surf.htx,
+      surf.htz,
+      surf.ty,
+      surf.nx,
+      surf.nz,
+      surf.banking,
+    );
+
+    // Gravitational acceleration components along car heading & lateral right axis
+    // Uphill (sinHeadingSlope > 0) resists forward motion; downhill (< 0) accelerates forward!
+    const gLong = -PHYSICS_TUNING.gravityAccel * sinHeadingSlope;
+    const gLat =
+      -PHYSICS_TUNING.gravityAccel * PHYSICS_TUNING.lateralSlopeGravityScale * sinLatSlope;
+
+    // Slope-aware effective speed ceiling (downhill allows modest bounded overspeed)
+    const downhillBonus =
+      sinHeadingSlope < -0.015
+        ? clamp(-sinHeadingSlope / 0.11, 0, 1) * (PHYSICS_TUNING.downhillOverspeedMult - 1)
+        : 0;
+    let maxEff = vehicle.maxSpeed * (1 + downhillBonus);
+    if (usingNitro) {
+      maxEff = Math.max(maxEff, vehicle.maxSpeed * PHYSICS_TUNING.nitroSpeedMult);
+    }
+    if (boostTimer > 0) {
+      maxEff = Math.min(hardCap, maxEff * PHYSICS_TUNING.boostPadSpeedMult);
+    }
+    maxEff = Math.min(hardCap, maxEff);
 
     // Decompose persistent WORLD velocity into car local frame
     const vF = vx * fx + vz * fz;
@@ -220,14 +299,13 @@ export function stepCar(
       slipAngle = 0;
     }
 
-    // 1. Longitudinal acceleration / braking / reverse (along heading)
-    let longAccel = 0;
+    // 1. Longitudinal acceleration / braking / reverse + road slope gravity
+    let longAccel = gLong;
     braking = false;
     reversing = false;
 
     if (throttle > 0) {
       const ratio = Math.max(vF, 0) / Math.max(maxEff, 1);
-      // Rear traction slightly reduces forward drive when severely sideways
       const tractionDrive = 0.65 + 0.35 * clamp(rearGripState, 0.25, 1.0);
       longAccel += vehicle.accel * Math.max(0, 1 - ratio * 0.92) * tractionDrive;
       if (usingNitro) longAccel += PHYSICS_TUNING.nitroAccel;
@@ -236,6 +314,12 @@ export function stepCar(
       if (vF > 0.6) {
         braking = true;
         longAccel -= PHYSICS_TUNING.brakeDecel;
+      } else if (vF < -0.6 && gLong < -0.35) {
+        // Reversing uphill: stay bounded cleanly
+        reversing = true;
+        if (vF > -PHYSICS_TUNING.reverseMaxSpeed) {
+          longAccel -= vehicle.accel * 0.58;
+        }
       } else {
         reversing = true;
         if (vF > -PHYSICS_TUNING.reverseMaxSpeed) {
@@ -243,31 +327,43 @@ export function stepCar(
         }
       }
     } else {
-      longAccel -= vF * PHYSICS_TUNING.rollingDrag;
+      // Passive coasting resistance: lighter on descents so downhill gravity genuinely builds momentum
+      const downhillCoasting = gLong > 0.25 && vF >= -0.2;
+      const effRollDrag = downhillCoasting
+        ? PHYSICS_TUNING.rollingDrag * PHYSICS_TUNING.downhillCoastDragMult
+        : PHYSICS_TUNING.rollingDrag;
+      longAccel -= vF * effRollDrag;
     }
 
     // Air drag along velocity
     longAccel -= vF * PHYSICS_TUNING.airDrag;
 
-    // Handbrake applies moderate rear braking resistance without freezing the car
-    if (handbrake && speed > 1.5) {
-      braking = true;
-      longAccel -= Math.sign(vF || 1) * PHYSICS_TUNING.handbrakeBrakeDecel * (0.4 + 0.6 * clamp(speed / 25, 0, 1));
+    // Handbrake applies moderate rear braking resistance (and acts as hill-hold when near standstill)
+    if (handbrake) {
+      if (speed > 1.5) {
+        braking = true;
+        longAccel -=
+          Math.sign(vF || 1) *
+          PHYSICS_TUNING.handbrakeBrakeDecel *
+          (0.4 + 0.6 * clamp(speed / 25, 0, 1));
+      } else if (throttle === 0) {
+        braking = true;
+        longAccel = -vF * 18;
+      }
     }
 
-    // Natural tire-slip speed bleed during sustained sideways slides (drifting isn't magically faster everywhere)
+    // Natural tire-slip speed bleed during sustained sideways slides
     if (speed > 6 && Math.abs(slipAngle) > 0.12) {
       const slipSin = Math.sin(Math.min(Math.abs(slipAngle), 1.2));
       longAccel -= slipSin * speed * vehicle.driftDragFactor * 0.45;
     }
 
-    // 2. Simplified Longitudinal Weight Transfer (-1 nose dive on brake, +1 squat on accel)
-    const targetWT = clamp(longAccel / 28, -1, 1);
+    // 2. Slope-Aware Longitudinal Weight Transfer (-1 nose dive / downhill, +1 squat / uphill)
+    const slopeWT = sinHeadingSlope * PHYSICS_TUNING.slopeWeightTransferGain;
+    const targetWT = clamp((longAccel - gLong) / 28 + slopeWT, -1, 1);
     weightTransfer += (targetWT - weightTransfer) * (1 - Math.exp(-subDt * 7.5));
 
-    // Weight transfer shifts grip balance:
-    // Braking loads front axle (+front bite, lighter rear -> trail-braking oversteer!)
-    // Hard acceleration loads rear initially, then induces throttle oversteer if already cornering!
+    // Downhill shifts load onto front tires (crisp turn-in, livelier rear!); uphill loads rear drive axle
     const frontLoadMult = clamp(1 - weightTransfer * 0.18, 0.82, 1.24);
     const rearLoadMult = clamp(1 + weightTransfer * 0.12, 0.8, 1.15);
 
@@ -278,34 +374,31 @@ export function stepCar(
 
     let targetRearGrip = 1.0;
     if (handbrake && speed > 7.5) {
-      // Handbrake drops rear traction progressively toward vehicle's handbrake floor
       targetRearGrip = vehicle.handbrakeRearGrip;
       const dropRate = 9.5;
       rearGripState += (targetRearGrip - rearGripState) * (1 - Math.exp(-subDt * dropRate));
     } else {
-      // Aggressive high-speed cornering or throttle-induced oversteer keeps rear grip degraded
       const cornerSlipDemand =
         absSlip * 0.95 +
         (throttle > 0 && speed > 14 ? Math.abs(steerInput) * vehicle.throttleOversteer * speedNorm : 0) +
-        (braking && Math.abs(steerInput) > 0.45 && speed > 18 ? 0.22 : 0);
+        (braking && Math.abs(steerInput) > 0.45 && speed > 18 ? 0.22 : 0) +
+        (sinHeadingSlope < -0.05 && Math.abs(steerInput) > 0.55 && speed > 22 ? 0.08 : 0);
 
       if (cornerSlipDemand > 0.28 && speed > 11) {
         const oversteerDrop = clamp((cornerSlipDemand - 0.28) * 0.72, 0, 0.62);
         targetRearGrip = Math.max(vehicle.handbrakeRearGrip + 0.08, 1.0 - oversteerDrop);
       }
 
-      // If countersteering cleanly, aid progressive recovery without snapping
       const recoveryBoost = isCountersteering ? 1.35 : 1.0;
       const rate =
         targetRearGrip < rearGripState
-          ? 4.2 // breaking traction feels responsive & progressive
+          ? 4.2
           : preset.rearGripRecoveryRate * vehicle.rearRecoveryMult * recoveryBoost;
       rearGripState += (targetRearGrip - rearGripState) * (1 - Math.exp(-subDt * rate));
     }
 
     rearGripState = clamp(rearGripState, vehicle.handbrakeRearGrip, 1.05);
 
-    // Lateral G slightly saturates total grip at peak cornering load
     const latSat = 1 - 0.08 * clamp(Math.abs(lateralG) / 1.8, 0, 1);
     const effFrontGrip = vehicle.frontGrip * frontLoadMult * latSat;
     const effRearGrip = vehicle.rearGrip * rearGripState * rearLoadMult * latSat;
@@ -317,30 +410,29 @@ export function stepCar(
     stabilizationApplied = 0;
 
     if (speed < 2.2) {
-      // Low-speed kinematic safeguard: zero sliding, zero oscillation when stationary/creeping
       const lowScale = clamp(Math.abs(vF) / 2.2, 0, 1);
       const dirSign = vF >= -0.05 ? 1 : -1;
       const targetLowYaw = steerInput * vehicle.steerRate * 0.75 * lowScale * dirSign;
       yawRate += (targetLowYaw - yawRate) * (1 - Math.exp(-subDt * 12));
-      // Kill tiny residual lateral crawl cleanly at near-zero speed
       latAccel = -vL * 10;
-      if (throttle === 0 && brake === 0 && speed < 0.15) {
+      // Hold completely still on flat road (or when braking/handbraking on a slope); roll gently if coasting on steep grade
+      const onFlatOrHolding = Math.abs(gLong) < 0.3 || handbrake || (brake > 0 && vF >= -0.2);
+      if (throttle === 0 && speed < 0.15 && onFlatOrHolding && !reversing) {
         vx = 0;
         vz = 0;
         yawRate = 0;
+        longAccel = 0;
       }
     } else if (vF < -0.3) {
-      // Stable reverse driving: reversed steering, well-damped lateral traction
+      // Stable reverse driving on flat & sloped roads
       const revScale = clamp(Math.abs(vF) / 7, 0.2, 1);
       const targetRevYaw = -steerInput * vehicle.steerRate * 0.85 * revScale;
       yawRate += (targetRevYaw - yawRate) * (1 - Math.exp(-subDt * 8));
-      latAccel = -vL * 6.5;
+      latAccel = -vL * 6.5 + gLat * 0.35;
     } else {
-      // Speed-dependent front wheel steering angle (responsive low-speed, steady high-speed)
       const highSpeedSteerScale = 1 - 0.42 * clamp(speed / vehicle.maxSpeed, 0, 1);
       const baseSteerAngle = steerInput * vehicle.maxSteerAngle * highSpeedSteerScale;
 
-      // Subtle preset-controlled countersteer self-alignment (stronger in Assisted, minimal in Expert)
       const selfAlign = clamp(-slipAngle * preset.countersteerAssist, -0.22, 0.22);
       const delta = clamp(baseSteerAngle + selfAlign, -vehicle.maxSteerAngle, vehicle.maxSteerAngle);
 
@@ -348,16 +440,12 @@ export function stepCar(
       const Lf = PHYSICS_TUNING.wheelbaseHalfF;
       const Lr = PHYSICS_TUNING.wheelbaseHalfR;
 
-      // Front & rear axle lateral velocities in car frame (right = +r)
-      // Positive yawRate turns LEFT (-r at front, +r at rear)
       const vLatFront = vL - yawRate * Lf;
       const vLatRear = vL + yawRate * Lr;
 
-      // Front & rear slip angles
       const alphaF = Math.atan2(vLatFront, vLongSafe) + delta;
       const alphaR = Math.atan2(vLatRear, vLongSafe);
 
-      // Smooth Pacejka-like lateral tire forces (bounded by atan saturation, opposing slip!)
       const peakForce = PHYSICS_TUNING.baseLateralAccel;
       const FyFront =
         -(2 / Math.PI) *
@@ -370,32 +458,26 @@ export function stepCar(
         effRearGrip *
         Math.atan(PHYSICS_TUNING.cornerStiffnessR * alphaR);
 
-      // Total lateral acceleration in car frame (divided by mass scaling near 1.0)
       const massNorm = 0.72 + 0.28 * vehicle.mass;
-      latAccel = (FyFront + FyRear) / massNorm;
+      latAccel = (FyFront + FyRear) / massNorm + gLat;
 
-      // Yaw torque: front +r force rotates nose RIGHT (-yaw), rear +r force rotates tail RIGHT (+yaw)
       let yawTorque = (-FyFront * Lf + FyRear * Lr) * 0.38;
 
-      // Handbrake initiation yaw assist: kicks the tail out cleanly up to ~32 deg without over-spinning
       if (handbrake && Math.abs(steerInput) > 0.15 && speed > 9) {
         const taper = clamp(1 - absSlip / 0.62, 0, 1);
         yawTorque += steerInput * 1.85 * taper * clamp(speed / 28, 0.3, 1.1);
       }
 
-      // Throttle-induced oversteer sustains a sweet-spot touge drift angle (~25-42 deg)
       if (throttle > 0 && absSlip > 0.08 && speed > 12 && rearGripState < 0.94) {
-        const slipSign = Math.sign(vL); // +1 during left drift
+        const slipSign = Math.sign(vL);
         const sustainTaper = clamp(1 - Math.max(0, absSlip - 0.52) / 0.4, 0, 1);
         yawTorque += slipSign * vehicle.throttleOversteer * (1 - rearGripState) * 2.3 * sustainTaper;
       }
 
-      // Active countersteering authority: steering opposite to slide gives crisp stabilizing control
       if (isCountersteering) {
         yawTorque += steerInput * 4.4 * clamp(absSlip / 0.45, 0.35, 1.3);
       }
 
-      // Preset-configurable automatic drift stabilization (prevents uncontrollable spinouts)
       const excessSlip = Math.max(0, absSlip - preset.maxSafeSlipRad * 0.45);
       const stabTorque =
         (-Math.sign(vL || 0) * excessSlip * 11.5 - yawRate * preset.yawDamping * 0.55) *
@@ -403,23 +485,27 @@ export function stepCar(
       stabilizationApplied = Math.abs(stabTorque);
       yawTorque += stabTorque;
 
-      // Natural angular damping
       yawTorque -= yawRate * preset.yawDamping;
 
       yawAccel = yawTorque / vehicle.angularInertia;
     }
 
-    // Smooth lateral G estimate for body roll & telemetry
     const instLatG = clamp(latAccel / 9.81, -2.2, 2.2);
     lateralG += (instLatG - lateralG) * (1 - Math.exp(-subDt * 10));
 
-    // 5. Integrate WORLD-SPACE velocity directly (NO re-alignment to yaw!)
+    // 5. Integrate WORLD-SPACE road-tangent velocity directly (NO re-alignment to yaw!)
     const axWorld = fx * longAccel + rx * latAccel;
     const azWorld = fz * longAccel + rz * latAccel;
     vx += axWorld * subDt;
     vz += azWorld * subDt;
 
-    // Enforce bounded total speed
+    // Enforce bounded total speed (forward & reverse)
+    const nextVF = vx * fx + vz * fz;
+    if (nextVF < -PHYSICS_TUNING.reverseMaxSpeed && throttle === 0) {
+      const excessRev = -PHYSICS_TUNING.reverseMaxSpeed - nextVF;
+      vx += fx * excessRev;
+      vz += fz * excessRev;
+    }
     const nextSpeed = Math.hypot(vx, vz);
     if (nextSpeed > maxEff && nextSpeed > 1e-6) {
       const scale = maxEff / nextSpeed;
@@ -431,9 +517,10 @@ export function stepCar(
     yawRate = clamp(yawRate + yawAccel * subDt, -PHYSICS_TUNING.maxYawRate, PHYSICS_TUNING.maxYawRate);
     yaw = normalizeAngle(yaw + yawRate * subDt);
 
-    // Integrate world position
-    x += vx * subDt;
-    z += vz * subDt;
+    // Advance horizontal position scaled by cos(roadPitch) so 3D road-arc speed equals hypot(vx, vz)
+    const horizScale = Math.cos(roadPitch);
+    x += vx * horizScale * subDt;
+    z += vz * horizScale * subDt;
 
     // 6. Genuine Physical Drift Detection with Hysteresis
     const postFx = Math.sin(yaw);
@@ -479,6 +566,7 @@ export function stepCar(
   // NaN / Infinity safety guard
   if (
     !Number.isFinite(x) ||
+    !Number.isFinite(y) ||
     !Number.isFinite(z) ||
     !Number.isFinite(vx) ||
     !Number.isFinite(vz) ||
@@ -489,6 +577,7 @@ export function stepCar(
       state: {
         ...car,
         vx: 0,
+        vy: 0,
         vz: 0,
         yawRate: 0,
         drifting: false,
@@ -503,32 +592,69 @@ export function stepCar(
     };
   }
 
-  // Guardrail / retaining wall collision
-  const nearest = nearestSample(track, x, z, car.trackIndex);
-  const maxLat = track.halfWidth - CAR_RADIUS;
+  // Guardrail / retaining wall collision (elevation-aware lookup prevents switchback cross-snap!)
+  let surfFinal = sampleTrackSurface(track, x, z, trackIndex, y);
+  const maxLat = Math.max(track.halfWidth, surfFinal.halfWidth) - CAR_RADIUS;
   let hitBarrier = false;
 
-  if (Math.abs(nearest.lateral) > maxLat) {
+  if (Math.abs(surfFinal.lateral) > maxLat) {
     hitBarrier = true;
-    const smp = track.samples[nearest.index];
-    const sign = nearest.lateral >= 0 ? 1 : -1;
-    const penetration = Math.abs(nearest.lateral) - maxLat;
-    x -= smp.nx * sign * penetration;
-    z -= smp.nz * sign * penetration;
+    const sign = surfFinal.lateral >= 0 ? 1 : -1;
+    const penetration = Math.abs(surfFinal.lateral) - maxLat;
+    x -= surfFinal.nx * sign * penetration;
+    z -= surfFinal.nz * sign * penetration;
 
-    const vn = vx * smp.nx + vz * smp.nz;
+    const vn = vx * surfFinal.nx + vz * surfFinal.nz;
     if (vn * sign > 0) {
-      vx -= (1 + PHYSICS_TUNING.barrierRestitution) * vn * smp.nx;
-      vz -= (1 + PHYSICS_TUNING.barrierRestitution) * vn * smp.nz;
+      vx -= (1 + PHYSICS_TUNING.barrierRestitution) * vn * surfFinal.nx;
+      vz -= (1 + PHYSICS_TUNING.barrierRestitution) * vn * surfFinal.nz;
     }
     vx *= PHYSICS_TUNING.barrierSpeedKeep;
     vz *= PHYSICS_TUNING.barrierSpeedKeep;
     yawRate *= 0.5;
+    surfFinal = sampleTrackSurface(track, x, z, surfFinal.index, y);
   }
+
+  // Open point-to-point route end-cap barriers (staging start wall & finish runoff stop)
+  if (!track.isClosed) {
+    const startCap = track.samples[1];
+    const endCap = track.samples[track.samples.length - 2];
+    if (surfFinal.index <= 1) {
+      const behind = (x - startCap.x) * startCap.htx + (z - startCap.z) * startCap.htz;
+      if (behind < 0) {
+        hitBarrier = true;
+        x -= startCap.htx * behind;
+        z -= startCap.htz * behind;
+        const vt = vx * startCap.htx + vz * startCap.htz;
+        if (vt < 0) {
+          vx -= vt * startCap.htx;
+          vz -= vt * startCap.htz;
+        }
+        surfFinal = sampleTrackSurface(track, x, z, 1, y);
+      }
+    } else if (surfFinal.index >= track.samples.length - 2) {
+      const past = (x - endCap.x) * endCap.htx + (z - endCap.z) * endCap.htz;
+      if (past > 0) {
+        hitBarrier = true;
+        x -= endCap.htx * past;
+        z -= endCap.htz * past;
+        const vt = vx * endCap.htx + vz * endCap.htz;
+        if (vt > 0) {
+          vx -= vt * endCap.htx;
+          vz -= vt * endCap.htz;
+        }
+        surfFinal = sampleTrackSurface(track, x, z, track.samples.length - 2, y);
+      }
+    }
+  }
+
+  // Re-constrain elevation smoothly onto authoritative 3D surface
+  const finalY = surfFinal.y;
+  const vy = dt > 1e-5 ? (finalY - car.y) / dt : 0;
 
   // Check boost pad
   let hitBoostPad = false;
-  const pad = findActiveBoostPad(track, nearest.s, nearest.lateral);
+  const pad = findActiveBoostPad(track, surfFinal.s, surfFinal.lateral);
   if (pad) {
     if (boostTimer < PHYSICS_TUNING.boostPadDurationS * 0.5) {
       hitBoostPad = true;
@@ -549,14 +675,32 @@ export function stepCar(
       : 0;
   const { gear, rpm } = computeGearAndRpm(finalVF, vehicle.maxSpeed);
 
+  const finalAngles = computeRoadAlignedAngles(
+    finalFx,
+    finalFz,
+    finalRx,
+    finalRz,
+    surfFinal.htx,
+    surfFinal.htz,
+    surfFinal.ty,
+    surfFinal.nx,
+    surfFinal.nz,
+    surfFinal.banking,
+  );
+
   return {
     state: {
       x,
+      y: finalY,
       z,
       yaw,
+      pitch: finalAngles.pitch,
+      roll: finalAngles.roll,
       vx,
+      vy,
       vz,
       yawRate,
+      slopeGradient: Math.tan(finalAngles.pitch),
       nitro,
       nitroCooldown,
       boostTimer,
@@ -574,7 +718,7 @@ export function stepCar(
       driftFactor,
       handbrakeActive: handbrake,
       stabilizationApplied,
-      trackIndex: nearest.index,
+      trackIndex: surfFinal.index,
     },
     hitBoostPad,
     hitBarrier,

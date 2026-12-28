@@ -26,7 +26,11 @@ const VALID_COLORS = new Set<string>(VEHICLE_COLORS);
 const VALID_VINYLS = new Set<string>(VINYL_STYLES);
 const VALID_TIMES = new Set<string>(TIME_OF_DAY_OPTIONS);
 const VALID_HANDLING = new Set<string>(HANDLING_MODES);
-const VALID_TRACK_IDS = new Set<string>(['kuroyama-pass']);
+const VALID_TRACK_IDS = new Set<string>([
+  'kuroyama-pass',
+  'kuroyama-peak-downhill',
+  'kuroyama-peak-uphill',
+]);
 const ROOM_CODE_REGEX = new RegExp(`^[${ROOM_CODE_ALPHABET}]{${ROOM_CODE_LENGTH}}$`);
 const NICKNAME_ALLOWED = /^[A-Za-z0-9 _.-]+$/;
 

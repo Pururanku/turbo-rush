@@ -84,6 +84,7 @@ interface AppStore {
   room: RoomState | null;
   playerId: string | null;
   raceMode: RaceMode;
+  soloTrackId: TrackId;
   soloLaps: number;
   soloBotCount: number;
   activeTrackId: TrackId;
@@ -103,6 +104,7 @@ interface AppStore {
   setRoom: (room: RoomState | null) => void;
   setPlayerId: (id: string | null) => void;
   setRaceMode: (mode: RaceMode) => void;
+  setSoloTrackId: (trackId: TrackId) => void;
   setSoloConfig: (laps: number, botCount: number) => void;
   setActiveRaceConfig: (
     trackId: TrackId,
@@ -126,6 +128,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   room: null,
   playerId: null,
   raceMode: 'solo',
+  soloTrackId: 'kuroyama-pass',
   soloLaps: 3,
   soloBotCount: 2,
   activeTrackId: 'kuroyama-pass',
@@ -161,6 +164,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
   setRoom: (room) => set({ room }),
   setPlayerId: (playerId) => set({ playerId }),
   setRaceMode: (raceMode) => set({ raceMode }),
+  setSoloTrackId: (soloTrackId) => set({ soloTrackId }),
   setSoloConfig: (soloLaps, soloBotCount) => set({ soloLaps, soloBotCount }),
   setActiveRaceConfig: (activeTrackId, activeLaps, timeOfDay, handlingMode) =>
     set((prev) => ({

@@ -1,35 +1,67 @@
-import { CHECKPOINT_COUNT, MAX_PLAYERS, type TrackId } from '../constants/game';
-import { wrapIndex } from '../utilities/math';
-import { resampleClosedByArcLength, sampleClosedSpline, type Point2D } from './spline';
+import {
+  CHECKPOINT_COUNT,
+  MAX_PLAYERS,
+  type RaceFormat,
+  type TrackId,
+} from '../constants/game';
+import { clamp, wrapIndex } from '../utilities/math';
+import {
+  resampleClosedByArcLength,
+  resampleOpenByArcLength,
+  sampleClosedSpline,
+  sampleOpenSpline,
+  type Point2D,
+  type Point3D,
+} from './spline';
 
 export interface TrackSample {
   x: number;
+  y: number; // world elevation in meters
   z: number;
-  tx: number; // unit forward tangent x
-  tz: number; // unit forward tangent z
-  nx: number; // unit left normal x (= tz)
-  nz: number; // unit left normal z (= -tx)
-  s: number; // cumulative arc length from start/finish line
+  tx: number; // 3D unit forward tangent x
+  ty: number; // 3D unit forward tangent y (= sin(pitch))
+  tz: number; // 3D unit forward tangent z
+  htx: number; // horizontal unit forward tangent x
+  htz: number; // horizontal unit forward tangent z
+  nx: number; // horizontal unit left normal x (= htz)
+  nz: number; // horizontal unit left normal z (= -htx)
+  upX: number; // 3D road surface normal x
+  upY: number; // 3D road surface normal y
+  upZ: number; // 3D road surface normal z
+  pitch: number; // road slope angle in radians (+ uphill, - downhill)
+  gradient: number; // dy / ds_horiz (e.g., -0.0875 = -8.75%)
+  curvature: number; // signed horizontal curvature (rad/m, + left, - right)
+  banking: number; // cross-slope banking angle (rad)
+  halfWidth: number;
+  s: number; // cumulative 3D arc length from sample 0
 }
 
 export interface CheckpointGate {
   index: number;
   sampleIndex: number;
   x: number;
+  y: number;
   z: number;
   tx: number;
+  ty: number;
   tz: number;
+  htx: number;
+  htz: number;
   nx: number;
   nz: number;
+  pitch: number;
   s: number;
   halfWidth: number;
+  isFinish: boolean;
 }
 
 export interface SpawnSlot {
   slot: number;
   x: number;
+  y: number;
   z: number;
   yaw: number;
+  pitch: number;
   trackIndex: number;
 }
 
@@ -40,151 +72,420 @@ export interface BoostPad {
   lateralCenter: number;
   lateralHalfWidth: number;
   x: number;
+  y: number;
   z: number;
   yaw: number;
+  pitch: number;
   length: number;
+}
+
+export interface ElevationProfilePoint {
+  frac: number; // 0..1 along timed route
+  distM: number;
+  elevM: number; // ASL altitude in meters
+  gradePct: number;
 }
 
 export interface TrackDefinition {
   id: TrackId;
   name: string;
+  subtitle: string;
+  format: RaceFormat;
+  difficulty: 'Intermediate' | 'Technical' | 'Challenging';
+  isClosed: boolean;
   halfWidth: number;
   sampleSpacing: number;
-  startHint: Point2D;
-  controlPoints: readonly Point2D[];
+  altitudeBaseM: number; // real-world ASL offset for y = 0
+  checkpointCount?: number;
+  startHint?: Point2D;
+  controlPoints: readonly Point3D[];
   boostFractions: readonly { fraction: number; lateral: number }[];
 }
 
 export interface BuiltTrack {
   id: TrackId;
   name: string;
+  subtitle: string;
+  format: RaceFormat;
+  difficulty: 'Intermediate' | 'Technical' | 'Challenging';
+  isClosed: boolean;
   halfWidth: number;
   sampleSpacing: number;
-  length: number;
+  length: number; // timed course length (lap length for circuits; start->finish for sprints)
+  totalSplineLength: number; // full spline length including sprint staging/runoff aprons
+  startSampleIndex: number;
+  finishSampleIndex: number;
+  altitudeBaseM: number;
+  startElevationM: number;
+  finishElevationM: number;
+  elevationChangeM: number; // finish - start (negative downhill, positive uphill)
+  elevationReliefM: number; // max - min elevation along course
+  minElevationM: number;
+  maxElevationM: number;
+  averageGradientPct: number;
+  elevationProfile: readonly ElevationProfilePoint[];
   samples: readonly TrackSample[];
   checkpoints: readonly CheckpointGate[];
   spawnSlots: readonly SpawnSlot[];
   boostPads: readonly BoostPad[];
 }
 
-export function buildTrack(def: TrackDefinition): BuiltTrack {
-  const dense = sampleClosedSpline(def.controlPoints, 48);
-  const { points: rawPoints } = resampleClosedByArcLength(dense, def.sampleSpacing);
-  const count = rawPoints.length;
-
-  // Re-index so the sample nearest startHint is index 0
-  let startIdx = 0;
-  let bestDistSq = Infinity;
-  for (let i = 0; i < count; i++) {
-    const dx = rawPoints[i].x - def.startHint.x;
-    const dz = rawPoints[i].z - def.startHint.z;
-    const d2 = dx * dx + dz * dz;
-    if (d2 < bestDistSq) {
-      bestDistSq = d2;
-      startIdx = i;
+function smoothElevations(points: Point3D[], isClosed: boolean, passes = 4): void {
+  const n = points.length;
+  if (n < 5) return;
+  const buf = new Float64Array(n);
+  for (let p = 0; p < passes; p++) {
+    for (let i = 0; i < n; i++) {
+      if (!isClosed && (i === 0 || i === n - 1)) {
+        buf[i] = points[i].y;
+        continue;
+      }
+      const prev = points[isClosed ? (i - 1 + n) % n : i - 1].y;
+      const curr = points[i].y;
+      const next = points[isClosed ? (i + 1) % n : i + 1].y;
+      buf[i] = 0.25 * prev + 0.5 * curr + 0.25 * next;
+    }
+    for (let i = 0; i < n; i++) {
+      points[i].y = buf[i];
     }
   }
+}
 
-  const ordered: Point2D[] = new Array(count);
-  for (let i = 0; i < count; i++) {
-    ordered[i] = rawPoints[(startIdx + i) % count];
+export function buildTrack(def: TrackDefinition): BuiltTrack {
+  const dense = def.isClosed
+    ? sampleClosedSpline(def.controlPoints, 48)
+    : sampleOpenSpline(def.controlPoints, 48);
+  const { points: rawPoints } = def.isClosed
+    ? resampleClosedByArcLength(dense, def.sampleSpacing)
+    : resampleOpenByArcLength(dense, def.sampleSpacing);
+  const count = rawPoints.length;
+
+  let ordered: Point3D[];
+  if (def.isClosed && def.startHint) {
+    let startIdx = 0;
+    let bestDistSq = Infinity;
+    for (let i = 0; i < count; i++) {
+      const dx = rawPoints[i].x - def.startHint.x;
+      const dz = rawPoints[i].z - def.startHint.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        startIdx = i;
+      }
+    }
+    ordered = new Array(count);
+    for (let i = 0; i < count; i++) {
+      const pt = rawPoints[(startIdx + i) % count];
+      ordered[i] = { x: pt.x, y: pt.y, z: pt.z };
+    }
+  } else {
+    ordered = rawPoints.map((pt) => ({ x: pt.x, y: pt.y, z: pt.z }));
   }
 
-  // Compute exact closed arc length and tangents/normals
+  // Smooth vertical profile slightly to eliminate any spline crest kinks
+  smoothElevations(ordered, def.isClosed, 4);
+
+  // First pass: 3D arc length, tangents, normals, pitch, gradient
   const samples: TrackSample[] = new Array(count);
   let s = 0;
   for (let i = 0; i < count; i++) {
-    const prev = ordered[(i - 1 + count) % count];
+    const prevIdx = def.isClosed ? (i - 1 + count) % count : Math.max(0, i - 1);
+    const nextIdx = def.isClosed ? (i + 1) % count : Math.min(count - 1, i + 1);
+    const prev = ordered[prevIdx];
     const curr = ordered[i];
-    const next = ordered[(i + 1) % count];
+    const next = ordered[nextIdx];
+
     if (i > 0) {
-      s += Math.hypot(curr.x - prev.x, curr.z - prev.z);
+      const p = ordered[i - 1];
+      s += Math.hypot(curr.x - p.x, curr.y - p.y, curr.z - p.z);
     }
+
     const dx = next.x - prev.x;
+    const dy = next.y - prev.y;
     const dz = next.z - prev.z;
-    const len = Math.hypot(dx, dz) || 1;
-    const tx = dx / len;
-    const tz = dz / len;
+    const len3 = Math.hypot(dx, dy, dz) || 1;
+    const tx = dx / len3;
+    const ty = dy / len3;
+    const tz = dz / len3;
+    const horizLen = Math.hypot(tx, tz) || 1;
+    const htx = tx / horizLen;
+    const htz = tz / horizLen;
+    const nx = htz;
+    const nz = -htx;
+    const pitch = Math.asin(clamp(ty, -0.35, 0.35));
+    const gradient = ty / Math.max(0.5, horizLen);
+
+    // Unbanked 3D surface normal T x L (points upward, orthogonal to road)
+    const upX = -ty * htx;
+    const upY = horizLen;
+    const upZ = -ty * htz;
+
     samples[i] = {
       x: curr.x,
+      y: curr.y,
       z: curr.z,
       tx,
+      ty,
       tz,
-      nx: tz,
-      nz: -tx,
+      htx,
+      htz,
+      nx,
+      nz,
+      upX,
+      upY,
+      upZ,
+      pitch,
+      gradient,
+      curvature: 0,
+      banking: 0,
+      halfWidth: def.halfWidth,
       s,
     };
   }
-  const last = ordered[count - 1];
-  const first = ordered[0];
-  const totalLength = s + Math.hypot(first.x - last.x, first.z - last.z);
-  const actualSpacing = totalLength / count;
 
-  // Ordered checkpoint gates (gate 0 is start/finish line)
-  const checkpoints: CheckpointGate[] = [];
-  for (let k = 0; k < CHECKPOINT_COUNT; k++) {
-    const sampleIndex = Math.floor((k * count) / CHECKPOINT_COUNT) % count;
-    const smp = samples[sampleIndex];
-    checkpoints.push({
-      index: k,
-      sampleIndex,
-      x: smp.x,
-      z: smp.z,
-      tx: smp.tx,
-      tz: smp.tz,
-      nx: smp.nx,
-      nz: smp.nz,
-      s: smp.s,
-      halfWidth: def.halfWidth,
-    });
+  const totalSplineLength = def.isClosed
+    ? s +
+      Math.hypot(
+        ordered[0].x - ordered[count - 1].x,
+        ordered[0].y - ordered[count - 1].y,
+        ordered[0].z - ordered[count - 1].z,
+      )
+    : s;
+  const actualSpacing = totalSplineLength / Math.max(1, def.isClosed ? count : count - 1);
+
+  // Second pass: horizontal curvature & gentle corner super-elevation banking
+  const rawBank = new Float64Array(count);
+  const curvSpan = 3;
+  for (let i = 0; i < count; i++) {
+    const pIdx = def.isClosed ? wrapIndex(i - curvSpan, count) : Math.max(0, i - curvSpan);
+    const nIdx = def.isClosed ? wrapIndex(i + curvSpan, count) : Math.min(count - 1, i + curvSpan);
+    const a = samples[pIdx];
+    const b = samples[nIdx];
+    // Signed cross product of horizontal tangents (+ = left curve, - = right curve)
+    const cross = a.htx * b.htz - a.htz * b.htx;
+    const spanDist = Math.max(actualSpacing, (nIdx - pIdx + (nIdx < pIdx ? count : 0)) * actualSpacing);
+    const curvature = cross / spanDist;
+    samples[i].curvature = curvature;
+    // Keep staging/start/finish aprons level; bank subtly inside corners (max ~2.8 deg)
+    const isApron = !def.isClosed && (i < 24 || i > count - 26);
+    rawBank[i] = isApron ? 0 : clamp(curvature * 1.15, -0.048, 0.048);
+  }
+  // Smooth banking so lateral tilt never snaps
+  for (let pass = 0; pass < 4; pass++) {
+    const tmp = new Float64Array(count);
+    for (let i = 0; i < count; i++) {
+      if (!def.isClosed && (i === 0 || i === count - 1)) {
+        tmp[i] = 0;
+        continue;
+      }
+      const p = rawBank[def.isClosed ? (i - 1 + count) % count : i - 1];
+      const n = rawBank[def.isClosed ? (i + 1) % count : i + 1];
+      tmp[i] = 0.25 * p + 0.5 * rawBank[i] + 0.25 * n;
+    }
+    rawBank.set(tmp);
+  }
+  for (let i = 0; i < count; i++) {
+    const smp = samples[i];
+    const bank = rawBank[i];
+    smp.banking = bank;
+    // Rotate surface normal gently toward inside of curve
+    const cb = Math.cos(bank);
+    const sb = Math.sin(bank);
+    const ux = smp.upX * cb + smp.nx * sb;
+    const uy = smp.upY * cb;
+    const uz = smp.upZ * cb + smp.nz * sb;
+    const uLen = Math.hypot(ux, uy, uz) || 1;
+    smp.upX = ux / uLen;
+    smp.upY = uy / uLen;
+    smp.upZ = uz / uLen;
   }
 
-  // 6 spawn slots: 2 columns (±4.5m lateral), 3 rows behind start line (8, 16, 24m)
+  // Determine start & finish sample indices
+  const startSampleIndex = def.isClosed
+    ? 0
+    : Math.min(count - 10, Math.max(16, Math.round(34 / actualSpacing)));
+  const finishSampleIndex = def.isClosed
+    ? 0
+    : Math.max(startSampleIndex + 20, count - 1 - Math.round(36 / actualSpacing));
+
+  const timedLength = def.isClosed
+    ? totalSplineLength
+    : samples[finishSampleIndex].s - samples[startSampleIndex].s;
+
+  // Ordered checkpoint gates
+  const cpCount = def.checkpointCount ?? CHECKPOINT_COUNT;
+  const checkpoints: CheckpointGate[] = [];
+  if (def.isClosed) {
+    for (let k = 0; k < cpCount; k++) {
+      const sampleIndex = Math.floor((k * count) / cpCount) % count;
+      const smp = samples[sampleIndex];
+      checkpoints.push({
+        index: k,
+        sampleIndex,
+        x: smp.x,
+        y: smp.y,
+        z: smp.z,
+        tx: smp.tx,
+        ty: smp.ty,
+        tz: smp.tz,
+        htx: smp.htx,
+        htz: smp.htz,
+        nx: smp.nx,
+        nz: smp.nz,
+        pitch: smp.pitch,
+        s: smp.s,
+        halfWidth: smp.halfWidth,
+        isFinish: k === 0,
+      });
+    }
+  } else {
+    // Open point-to-point: gate 0 = Start Line, gates 1..cpCount-2 = sectors, gate cpCount-1 = Finish Line
+    const span = finishSampleIndex - startSampleIndex;
+    for (let k = 0; k < cpCount; k++) {
+      const frac = k / (cpCount - 1);
+      const sampleIndex = Math.round(startSampleIndex + frac * span);
+      const smp = samples[sampleIndex];
+      checkpoints.push({
+        index: k,
+        sampleIndex,
+        x: smp.x,
+        y: smp.y,
+        z: smp.z,
+        tx: smp.tx,
+        ty: smp.ty,
+        tz: smp.tz,
+        htx: smp.htx,
+        htz: smp.htz,
+        nx: smp.nx,
+        nz: smp.nz,
+        pitch: smp.pitch,
+        s: smp.s,
+        halfWidth: smp.halfWidth,
+        isFinish: k === cpCount - 1,
+      });
+    }
+  }
+
+  // 6 spawn slots: 2 columns (±4.2m lateral), 3 rows behind Start Gate (8, 16, 24m)
   const spawnSlots: SpawnSlot[] = [];
   const rowOffsetsM = [8, 16, 24];
-  const colOffsetsM = [-4.5, 4.5];
+  const colOffsetsM = [-4.2, 4.2];
   for (let slot = 0; slot < MAX_PLAYERS; slot++) {
     const row = Math.floor(slot / 2);
     const col = slot % 2;
     const backSamples = Math.round(rowOffsetsM[row] / actualSpacing);
-    const trackIndex = wrapIndex(-backSamples, count);
+    const trackIndex = def.isClosed
+      ? wrapIndex(startSampleIndex - backSamples, count)
+      : Math.max(2, startSampleIndex - backSamples);
     const smp = samples[trackIndex];
     const lat = colOffsetsM[col];
     spawnSlots.push({
       slot,
       x: smp.x + smp.nx * lat,
+      y: smp.y - Math.sin(smp.banking) * lat,
       z: smp.z + smp.nz * lat,
-      yaw: Math.atan2(smp.tx, smp.tz),
+      yaw: Math.atan2(smp.htx, smp.htz),
+      pitch: smp.pitch,
       trackIndex,
     });
   }
 
-  // Boost pads on straights
+  // Boost pads placed along timed portion of route
   const padLength = 12;
   const padHalfWidth = 4;
   const boostPads: BoostPad[] = def.boostFractions.map((bp, id) => {
-    const sCenter = bp.fraction * totalLength;
-    const idx = Math.floor((sCenter / totalLength) * count) % count;
+    const startS = samples[startSampleIndex].s;
+    const sCenter = def.isClosed
+      ? bp.fraction * totalSplineLength
+      : startS + bp.fraction * timedLength;
+    const idx = def.isClosed
+      ? Math.floor((sCenter / totalSplineLength) * count) % count
+      : clamp(Math.round(sCenter / actualSpacing), startSampleIndex + 4, finishSampleIndex - 4);
     const smp = samples[idx];
+    const sStartPad = def.isClosed
+      ? (sCenter - padLength / 2 + totalSplineLength) % totalSplineLength
+      : Math.max(0, sCenter - padLength / 2);
+    const sEndPad = def.isClosed
+      ? (sCenter + padLength / 2) % totalSplineLength
+      : Math.min(totalSplineLength, sCenter + padLength / 2);
     return {
       id,
-      sStart: (sCenter - padLength / 2 + totalLength) % totalLength,
-      sEnd: (sCenter + padLength / 2) % totalLength,
+      sStart: sStartPad,
+      sEnd: sEndPad,
       lateralCenter: bp.lateral,
       lateralHalfWidth: padHalfWidth,
       x: smp.x + smp.nx * bp.lateral,
+      y: smp.y - Math.sin(smp.banking) * bp.lateral,
       z: smp.z + smp.nz * bp.lateral,
-      yaw: Math.atan2(smp.tx, smp.tz),
+      yaw: Math.atan2(smp.htx, smp.htz),
+      pitch: smp.pitch,
       length: padLength,
     };
   });
 
+  // Elevation statistics & profile curve (40 points for HUD & Lobby preview)
+  let minY = Infinity;
+  let maxY = -Infinity;
+  let absGradeSum = 0;
+  let gradeCount = 0;
+  const profStartIdx = startSampleIndex;
+  const profEndIdx = def.isClosed ? count - 1 : finishSampleIndex;
+  for (let i = profStartIdx; i <= profEndIdx; i++) {
+    const smp = samples[i];
+    if (smp.y < minY) minY = smp.y;
+    if (smp.y > maxY) maxY = smp.y;
+    absGradeSum += Math.abs(smp.gradient);
+    gradeCount += 1;
+  }
+
+  const startElevM = Math.round(def.altitudeBaseM + samples[startSampleIndex].y);
+  const finishElevM = Math.round(
+    def.altitudeBaseM + samples[def.isClosed ? startSampleIndex : finishSampleIndex].y,
+  );
+  const elevationChangeM = finishElevM - startElevM;
+  const elevationReliefM = Math.round(maxY - minY);
+  const averageGradientPct = def.isClosed
+    ? Number(((absGradeSum / Math.max(1, gradeCount)) * 100).toFixed(2))
+    : Number(((Math.abs(elevationChangeM) / Math.max(1, timedLength)) * 100).toFixed(2));
+
+  const profileSamples = 40;
+  const elevationProfile: ElevationProfilePoint[] = [];
+  for (let k = 0; k < profileSamples; k++) {
+    const frac = k / (profileSamples - 1);
+    const idx = def.isClosed
+      ? Math.min(count - 1, Math.round(frac * (count - 1)))
+      : Math.round(startSampleIndex + frac * (finishSampleIndex - startSampleIndex));
+    const smp = samples[idx];
+    elevationProfile.push({
+      frac,
+      distM: Math.round(frac * timedLength),
+      elevM: Math.round(def.altitudeBaseM + smp.y),
+      gradePct: Number((smp.gradient * 100).toFixed(1)),
+    });
+  }
+
   return {
     id: def.id,
     name: def.name,
+    subtitle: def.subtitle,
+    format: def.format,
+    difficulty: def.difficulty,
+    isClosed: def.isClosed,
     halfWidth: def.halfWidth,
     sampleSpacing: actualSpacing,
-    length: totalLength,
+    length: timedLength,
+    totalSplineLength,
+    startSampleIndex,
+    finishSampleIndex,
+    altitudeBaseM: def.altitudeBaseM,
+    startElevationM: startElevM,
+    finishElevationM: finishElevM,
+    elevationChangeM,
+    elevationReliefM,
+    minElevationM: Math.round(def.altitudeBaseM + minY),
+    maxElevationM: Math.round(def.altitudeBaseM + maxY),
+    averageGradientPct,
+    elevationProfile,
     samples,
     checkpoints,
     spawnSlots,

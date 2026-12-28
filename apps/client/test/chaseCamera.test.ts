@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getTrack } from '@turbo-rush/shared';
+import { getTrack, sampleTrackSurface } from '@turbo-rush/shared';
 import {
   createInitialChaseCameraState,
   stepChaseCamera,
@@ -203,16 +203,17 @@ describe('chaseCameraSolver', () => {
     const shakeTuning: CameraTuning = { ...DEFAULT_TUNING, cameraShakeEnabled: true };
 
     const yValuesNoShake: number[] = [];
-    const yValuesWithShake: number[] = [];
+    const yDiffWithShake: number[] = [];
 
     for (let i = 0; i <= 90; i++) {
       const t = i * dt;
-      const veh = makeStraightVehicle(t, 54, { boostTimer: 1.0 });
+      // Keep vehicle at spawn flat section with 54 m/s velocity + boost to isolate shake strictly
+      const veh = makeStraightVehicle(0, 54, { boostTimer: 1.0 });
       stepChaseCamera(camNoShake, veh, track, DEFAULT_TUNING, dt, t);
       stepChaseCamera(camWithShake, veh, track, shakeTuning, dt, t);
       if (i >= 30) {
         yValuesNoShake.push(camNoShake.posY);
-        yValuesWithShake.push(camWithShake.posY);
+        yDiffWithShake.push(camWithShake.posY - camNoShake.posY);
       }
     }
 
@@ -221,7 +222,7 @@ describe('chaseCameraSolver', () => {
     expect(spreadNoShake).toBeLessThan(1e-4);
 
     // With shake enabled, subtle bounded oscillation is present
-    const spreadWithShake = Math.max(...yValuesWithShake) - Math.min(...yValuesWithShake);
+    const spreadWithShake = Math.max(...yDiffWithShake) - Math.min(...yDiffWithShake);
     expect(spreadWithShake).toBeGreaterThan(0.01);
     expect(spreadWithShake).toBeLessThan(0.1);
 
@@ -230,7 +231,7 @@ describe('chaseCameraSolver', () => {
     const reducedY: number[] = [];
     for (let i = 0; i <= 60; i++) {
       const t = i * dt;
-      const veh = makeStraightVehicle(t, 54, { boostTimer: 1.0 });
+      const veh = makeStraightVehicle(0, 54, { boostTimer: 1.0 });
       stepChaseCamera(
         camReduced,
         veh,
@@ -343,5 +344,63 @@ describe('chaseCameraSolver', () => {
     const teleported = { ...base, x: base.x + 25, z: base.z + 25, yaw: base.yaw + 1.4 };
     stepChaseCamera(cam, teleported, track, DEFAULT_TUNING, dt, 2 * dt);
     expect(Math.abs(cam.camYaw - teleported.yaw)).toBeLessThan(0.01);
+  });
+
+  it('tracks 3D uphill, downhill, and crest transitions smoothly without clipping road surface', () => {
+    const downhill = getTrack('kuroyama-peak-downhill');
+    for (const fps of [30, 60, 120]) {
+      const dt = 1 / fps;
+      const cam = createInitialChaseCameraState();
+      let prevPosY = 0;
+
+      // Drive continuously down 350m of sloped switchbacks at ~42 m/s
+      const startIdx = downhill.startSampleIndex + 10;
+      const totalFrames = Math.round(3.0 * fps);
+      for (let i = 0; i <= totalFrames; i++) {
+        const t = i * dt;
+        const idx = Math.min(
+          downhill.samples.length - 1,
+          startIdx + Math.floor((t * 42) / downhill.sampleSpacing),
+        );
+        const smp = downhill.samples[idx];
+        const yaw = Math.atan2(smp.htx, smp.htz);
+        stepChaseCamera(
+          cam,
+          {
+            x: smp.x,
+            y: smp.y,
+            z: smp.z,
+            yaw,
+            pitch: smp.pitch,
+            roll: 0,
+            vx: smp.htx * 42,
+            vy: smp.ty * 42,
+            vz: smp.htz * 42,
+            yawRate: 0,
+            slipAngle: 0,
+            weightTransfer: -0.2,
+            boostTimer: 0,
+            trackIndex: idx,
+          },
+          downhill,
+          DEFAULT_TUNING,
+          dt,
+          t,
+        );
+
+        const roadAtCam = sampleTrackSurface(downhill, cam.posX, cam.posZ, idx, smp.y);
+        // Camera must NEVER clip beneath the 3D sloped asphalt
+        expect(cam.posY).toBeGreaterThanOrEqual(roadAtCam.y + 1.1);
+        expect(Number.isFinite(cam.posY)).toBe(true);
+        expect(Number.isFinite(cam.lookY)).toBe(true);
+        if (i > 1) {
+          // Vertical tracking remains smooth (no snaps)
+          expect(Math.abs(cam.posY - prevPosY)).toBeLessThan(0.6);
+        }
+        prevPosY = cam.posY;
+      }
+      // Camera descended cleanly along with the car
+      expect(cam.posY).toBeLessThan(downhill.samples[startIdx].y);
+    }
   });
 });

@@ -39,6 +39,12 @@ export interface RaceHudState {
   lateralG: number;
   place: number;
   totalRacers: number;
+  isSprint: boolean;
+  courseLabel: string;
+  progressPct: number;
+  elevationM: number;
+  gradePct: number;
+  pitchDeg: number;
   lap: number; // 1-based display lap
   totalLaps: number;
   raceTimeMs: number;
@@ -90,6 +96,12 @@ const INITIAL_HUD: RaceHudState = {
   lateralG: 0,
   place: 1,
   totalRacers: 1,
+  isSprint: false,
+  courseLabel: 'KUROYAMA PASS · CIRCUIT',
+  progressPct: 0,
+  elevationM: 520,
+  gradePct: 0,
+  pitchDeg: 0,
   lap: 1,
   totalLaps: 3,
   raceTimeMs: 0,

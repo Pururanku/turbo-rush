@@ -486,10 +486,10 @@ export function CarVisual({
         </group>
       ))}
 
-      {/* Clean driver tag for remote opponents */}
+      {/* Clean fixed-size driver tag for remote opponents (never scales up over chase camera) */}
       {showTag && nickname && (
-        <Html position={[0, 2.25, 0]} center distanceFactor={28}>
-          <div className="pointer-events-none select-none whitespace-nowrap rounded border border-[#F4F0E8]/30 bg-[#15171B]/85 px-2.5 py-0.5 text-[11px] font-semibold tracking-wide text-[#F4F0E8]">
+        <Html position={[0, 2.25, 0]} center zIndexRange={[5, 0]}>
+          <div className="pointer-events-none select-none whitespace-nowrap rounded-sm border border-[#F4F0E8]/30 bg-[#15171B]/85 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#F4F0E8]">
             {nickname}
           </div>
         </Html>

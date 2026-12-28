@@ -1,6 +1,7 @@
 import {
   generateId,
   generateUniqueRoomCode,
+  getTrack,
   type ErrorCode,
   type MatchSettings,
   type VehicleColor,
@@ -137,6 +138,9 @@ export class RoomManager {
       };
     }
     found.room.settings = { ...found.room.settings, ...patch };
+    if (!getTrack(found.room.settings.trackId).isClosed) {
+      found.room.settings.laps = 1;
+    }
     return { ok: true, room: found.room };
   }
 

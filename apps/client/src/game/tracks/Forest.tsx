@@ -14,9 +14,9 @@ interface TreeSpec {
 }
 
 /**
- * Dense instanced Japanese mountain forest:
- * stylized cedar/pine conifers, maple foliage pockets, and roadside bushes.
- * Strictly kept clear of the racing asphalt surface.
+ * Dense 3D elevation-anchored instanced Japanese mountain forest:
+ * cedar/pine conifers, maple pockets, and roadside bushes planted directly
+ * along each track's 3D hillside contour while staying clear of all asphalt tiers.
  */
 export function Forest({
   track,
@@ -29,9 +29,10 @@ export function Forest({
   timeOfDay?: TimeOfDay;
   densityMultiplier?: number;
 }) {
+  const lengthScale = Math.min(2.0, Math.max(1.0, track.length / 1800));
   const baseCount =
-    preset === 'low' ? 160 : preset === 'medium' ? 320 : preset === 'high' ? 520 : 720;
-  const targetCount = Math.max(80, Math.round(baseCount * densityMultiplier));
+    preset === 'low' ? 170 : preset === 'medium' ? 340 : preset === 'high' ? 540 : 740;
+  const targetCount = Math.max(90, Math.round(baseCount * lengthScale * densityMultiplier));
 
   const trunkRef = useRef<InstancedMesh>(null);
   const tier1Ref = useRef<InstancedMesh>(null);
@@ -55,22 +56,35 @@ export function Forest({
       return seed / 0xffffffff;
     };
 
-    const minClear = track.halfWidth + 5.5;
-    let attempts = 0;
-    while (outTrees.length < targetCount && attempts < targetCount * 10) {
-      attempts++;
-      const x = -460 + rng() * 940;
-      const z = -450 + rng() * 590;
-      const near = nearestSample(track, x, z);
-      const dist = Math.sqrt(near.distSq);
-      if (dist < minClear) continue;
+    const samples = track.samples;
+    const count = samples.length;
+    const minClearSq = (track.halfWidth + 5.5) ** 2;
 
-      // Match approximate hillside height (rising on left cliffside, dipping on right valley)
-      const baseY = near.lateral > 0 ? Math.min(26, (dist - track.halfWidth) * 0.52) : Math.max(-14, -(dist - track.halfWidth) * 0.42);
-      const scale = 0.75 + rng() * 1.15;
+    // Ribbon-anchored tree scattering follows any 3D elevation profile cleanly!
+    let attempts = 0;
+    while (outTrees.length < targetCount && attempts < targetCount * 6) {
+      attempts++;
+      const idx = Math.floor(rng() * count);
+      const smp = samples[idx];
+      const side = rng() > 0.42 ? 1 : -1; // slightly denser on uphill cliffside
+      const lateralMag = track.halfWidth + 6.5 + Math.pow(rng(), 1.35) * 44;
+      const x = smp.x + smp.nx * side * lateralMag;
+      const z = smp.z + smp.nz * side * lateralMag;
+
+      // Ensure tree never clips into an adjacent road segment horizontally
+      const near = nearestSample(track, x, z);
+      if (near.distSq < minClearSq) continue;
+
+      const distFromEdge = Math.max(0, lateralMag - track.halfWidth);
+      const slopeOffset =
+        side > 0
+          ? Math.min(20, 1.4 + distFromEdge * 0.45)
+          : Math.max(-24, -1.0 - distFromEdge * 0.65);
+      const scale = 0.78 + rng() * 1.15;
+
       outTrees.push({
         x,
-        y: baseY - 0.8,
+        y: smp.y + slopeOffset - 2.6,
         z,
         scale,
         rotY: rng() * Math.PI * 2,
@@ -78,15 +92,18 @@ export function Forest({
       });
     }
 
-    // Roadside foliage bushes hugging just outside guardrails
-    const bushStep = preset === 'low' ? 12 : 6;
-    for (let i = 0; i < track.samples.length; i += bushStep) {
-      const smp = track.samples[i];
+    // Roadside foliage bushes hugging just outside guardrails at exact road elevation
+    const bushStep = Math.max(
+      6,
+      Math.round((preset === 'low' ? 24 : 13) / track.sampleSpacing),
+    );
+    for (let i = 0; i < count; i += bushStep) {
+      const smp = samples[i];
       const side = i % 2 === 0 ? 1 : -1;
       const lat = side * (track.halfWidth + 2.4 + rng() * 2.2);
       outBushes.push({
         x: smp.x + smp.nx * lat,
-        y: side > 0 ? 0.55 : -0.35,
+        y: smp.y - Math.sin(smp.banking) * lat + (side > 0 ? 0.55 : -0.45),
         z: smp.z + smp.nz * lat,
         scale: 0.75 + rng() * 0.85,
         rotY: rng() * Math.PI * 2,
@@ -102,23 +119,20 @@ export function Forest({
     const color = new Color();
 
     trees.forEach((t, i) => {
-      // Trunk
-      dummy.position.set(t.x, t.y + 3.2 * t.scale, t.z);
+      dummy.position.set(t.x, t.y + 4.0 * t.scale, t.z);
       dummy.rotation.set(0, t.rotY, 0);
       dummy.scale.set(t.scale, t.scale, t.scale);
       dummy.updateMatrix();
       trunkRef.current?.setMatrixAt(i, dummy.matrix);
 
-      // Lower pine/cedar canopy tier
-      dummy.position.set(t.x, t.y + 7.2 * t.scale, t.z);
+      dummy.position.set(t.x, t.y + 8.0 * t.scale, t.z);
       dummy.scale.set(t.scale * 1.15, t.scale * 1.1, t.scale * 1.15);
       dummy.updateMatrix();
       tier1Ref.current?.setMatrixAt(i, dummy.matrix);
       color.set(t.tint);
       tier1Ref.current?.setColorAt(i, color);
 
-      // Upper spire tier
-      dummy.position.set(t.x, t.y + 11.4 * t.scale, t.z);
+      dummy.position.set(t.x, t.y + 12.2 * t.scale, t.z);
       dummy.scale.set(t.scale * 0.82, t.scale * 0.95, t.scale * 0.82);
       dummy.updateMatrix();
       tier2Ref.current?.setMatrixAt(i, dummy.matrix);
@@ -147,7 +161,7 @@ export function Forest({
   return (
     <group>
       <instancedMesh ref={trunkRef} args={[undefined, undefined, trees.length]}>
-        <cylinderGeometry args={[0.32, 0.52, 6.4, 6]} />
+        <cylinderGeometry args={[0.32, 0.55, 8.6, 6]} />
         <meshToonMaterial color="#3A2D25" gradientMap={gradient3} />
       </instancedMesh>
       <instancedMesh ref={tier1Ref} args={[undefined, undefined, trees.length]}>

@@ -94,6 +94,7 @@ export class LocalGameController implements GameController {
 
     const botNames = ['KENJI', 'REN', 'HARUTO'];
     const botVinyls: VinylStyle[] = ['touge-club', 'racing-stripe', 'clean'];
+    const botLanes = [-3.2, 3.2, -1.6];
     for (let i = 0; i < Math.min(3, Math.max(0, opts.botCount)); i++) {
       const vehicle = VEHICLE_LIST[(i + 1) % VEHICLE_LIST.length];
       const color =
@@ -106,7 +107,7 @@ export class LocalGameController implements GameController {
         color,
         vinyl: botVinyls[i % botVinyls.length],
         isBot: true,
-        laneOffset: (i - 1) * 2.2,
+        laneOffset: botLanes[i % botLanes.length],
         wheelSpin: 0,
         steerAngle: 0,
       });
@@ -227,8 +228,9 @@ export class LocalGameController implements GameController {
       if (resetPrev || !prev) {
         this.prevStates.set(m.id, { ...next });
       } else {
-        // Snap prev on respawn teleport (> 6m jump)
-        const jumpSq = (next.x - prev.x) ** 2 + (next.z - prev.z) ** 2;
+        // Snap prev on respawn teleport (> 6m jump in 3D)
+        const jumpSq =
+          (next.x - prev.x) ** 2 + (next.y - prev.y) ** 2 + (next.z - prev.z) ** 2;
         this.prevStates.set(m.id, jumpSq > 36 ? { ...next } : { ...prev });
       }
       this.currStates.set(m.id, { ...next });
@@ -245,11 +247,16 @@ export class LocalGameController implements GameController {
       const interpState: CarState = {
         ...curr,
         x: lerp(prev.x, curr.x, t),
+        y: lerp(prev.y, curr.y, t),
         z: lerp(prev.z, curr.z, t),
         yaw: lerpAngle(prev.yaw, curr.yaw, t),
+        pitch: lerp(prev.pitch, curr.pitch, t),
+        roll: lerp(prev.roll, curr.roll, t),
         vx: lerp(prev.vx, curr.vx, t),
+        vy: lerp(prev.vy, curr.vy, t),
         vz: lerp(prev.vz, curr.vz, t),
         yawRate: lerp(prev.yawRate, curr.yawRate, t),
+        slopeGradient: lerp(prev.slopeGradient, curr.slopeGradient, t),
         slipAngle: lerp(prev.slipAngle, curr.slipAngle, t),
         lateralG: lerp(prev.lateralG, curr.lateralG, t),
         weightTransfer: lerp(prev.weightTransfer, curr.weightTransfer, t),
@@ -367,6 +374,17 @@ export class LocalGameController implements GameController {
       lateralG: local.state.lateralG,
       place: local.place,
       totalRacers: this.renderCars.length,
+      isSprint: !this.track.isClosed,
+      courseLabel:
+        this.track.format === 'downhill'
+          ? 'KUROYAMA PEAK · DOWNHILL'
+          : this.track.format === 'uphill'
+            ? 'KUROYAMA PEAK · UPHILL'
+            : 'KUROYAMA PASS · CIRCUIT',
+      progressPct: local.progress.progressPct,
+      elevationM: Math.round(this.track.altitudeBaseM + local.state.y),
+      gradePct: Number((local.state.slopeGradient * 100).toFixed(1)),
+      pitchDeg: Number(((local.state.pitch * 180) / Math.PI).toFixed(1)),
       lap: Math.min(this.laps, local.progress.lap + 1),
       totalLaps: this.laps,
       raceTimeMs: this.sim.raceTimeMs,

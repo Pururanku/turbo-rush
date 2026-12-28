@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
   KUROYAMA_PASS,
+  KUROYAMA_PEAK_DOWNHILL,
   RECONNECT_GRACE_MS,
   TICK_DT,
   computeAutopilotInput,
+  createInitialCarState,
+  getVehicleDef,
+  stepCar,
   type RaceResults,
 } from '@turbo-rush/shared';
 import { RoomManager } from '../src/rooms/RoomManager';
@@ -225,6 +229,93 @@ describe('RaceSession lifecycle with FakeClock', () => {
     expect(room.players.get(a.id)!.ready).toBe(true);
     expect(room.players.has(b.id)).toBe(false);
     expect(room.phase).toBe('waiting');
+    session.dispose();
+  });
+
+  it('runs a server-authoritative Downhill Sprint with coerced single-run laps and exact client prediction parity', () => {
+    const clock = new FakeClock(2_000_000);
+    const rm = new RoomManager(15);
+    const { room, player: a } = rm.createRoom(pArgs('Summit', 'e'.repeat(32)));
+    const joined = rm.joinRoom(room.code, pArgs('Valley', 'f'.repeat(32)));
+    if (!joined.ok) throw new Error('join failed');
+    const b = joined.player;
+
+    // Host switches to Downhill Sprint -> laps coerced to 1
+    const upd = rm.updateSettings(a.socketId, { trackId: 'kuroyama-peak-downhill', laps: 4 });
+    expect(upd.ok).toBe(true);
+    expect(room.settings.trackId).toBe('kuroyama-peak-downhill');
+    expect(room.settings.laps).toBe(1);
+
+    a.ready = true;
+    b.ready = true;
+    room.recomputeLobbyPhase();
+
+    let results: RaceResults | null = null;
+    const session = new RaceSession(room, clock, {
+      onRoomUpdate: () => undefined,
+      onLoad: () => undefined,
+      onCountdown: () => undefined,
+      onStart: () => undefined,
+      onSnapshot: () => undefined,
+      onEvent: () => undefined,
+      onFinish: () => undefined,
+      onResults: (_c, res) => {
+        results = res;
+      },
+      onReturnedToLobby: () => undefined,
+    });
+
+    session.beginLoading();
+    session.markLoaded(a.id);
+    session.markLoaded(b.id);
+    session.beginRacing();
+
+    // Verify client prediction matches authoritative server 3D position & pitch on downhill slope
+    const slotA = KUROYAMA_PEAK_DOWNHILL.spawnSlots[0];
+    const vehA = getVehicleDef(a.vehicleId);
+    let predictedA = createInitialCarState(
+      slotA.x,
+      slotA.z,
+      slotA.yaw,
+      slotA.trackIndex,
+      vehA.nitroCapacity,
+      slotA.y,
+      slotA.pitch,
+    );
+    expect(predictedA.y).toBeGreaterThan(340);
+
+    for (let t = 0; t < 30 * 140 && room.phase !== 'results'; t++) {
+      const ca = session.sim.getCarState(a.id)!;
+      const cb = session.sim.getCarState(b.id)!;
+      const inA = computeAutopilotInput(ca, KUROYAMA_PEAK_DOWNHILL, t + 1, -2.0);
+      const inB = computeAutopilotInput(cb, KUROYAMA_PEAK_DOWNHILL, t + 1, 2.0);
+      session.queueInput(a.id, inA);
+      session.queueInput(b.id, inB);
+      session.tickOnce();
+
+      // Compare client prediction against server for first 60 ticks before any car-to-car bump
+      if (t < 60) {
+        predictedA = stepCar(
+          predictedA,
+          inA,
+          vehA,
+          KUROYAMA_PEAK_DOWNHILL,
+          TICK_DT,
+          false,
+          room.settings.handlingMode,
+        ).state;
+        const srvA = session.sim.getCarState(a.id)!;
+        expect(Math.hypot(predictedA.x - srvA.x, predictedA.y - srvA.y, predictedA.z - srvA.z)).toBeLessThan(0.001);
+        expect(Math.abs(predictedA.pitch - srvA.pitch)).toBeLessThan(0.0001);
+      }
+    }
+
+    expect(room.phase).toBe('results');
+    expect(results).not.toBeNull();
+    expect(results!.trackId).toBe('kuroyama-peak-downhill');
+    expect(results!.entries.every((e) => e.status === 'finished')).toBe(true);
+    // Final car elevation dropped all the way down to valley floor (~0m world / 500m ASL)
+    expect(session.sim.getCarState(a.id)!.y).toBeLessThan(5);
     session.dispose();
   });
 

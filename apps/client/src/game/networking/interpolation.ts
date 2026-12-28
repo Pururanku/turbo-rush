@@ -60,11 +60,16 @@ export class SnapshotBuffer {
         return {
           state: {
             x: lerp(pa.state.x, pb.state.x, t),
+            y: lerp(pa.state.y, pb.state.y, t),
             z: lerp(pa.state.z, pb.state.z, t),
             yaw: lerpAngle(pa.state.yaw, pb.state.yaw, t),
+            pitch: lerp(pa.state.pitch, pb.state.pitch, t),
+            roll: lerp(pa.state.roll, pb.state.roll, t),
             vx: lerp(pa.state.vx, pb.state.vx, t),
+            vy: lerp(pa.state.vy, pb.state.vy, t),
             vz: lerp(pa.state.vz, pb.state.vz, t),
             yawRate: lerp(pa.state.yawRate, pb.state.yawRate, t),
+            slopeGradient: lerp(pa.state.slopeGradient, pb.state.slopeGradient, t),
             nitro: lerp(pa.state.nitro, pb.state.nitro, t),
             nitroCooldown: pb.state.nitroCooldown,
             boostTimer: pb.state.boostTimer,
@@ -100,6 +105,7 @@ export class SnapshotBuffer {
       state: {
         ...pl.state,
         x: pl.state.x + pl.state.vx * extraS,
+        y: pl.state.y + pl.state.vy * extraS,
         z: pl.state.z + pl.state.vz * extraS,
       },
       progress: pl.progress,

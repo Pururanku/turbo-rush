@@ -63,6 +63,7 @@ export class NetGameController implements GameController {
   private localProgress: RacerProgress = createInitialProgress(0);
   private localPlace = 1;
   private visualErrorX = 0;
+  private visualErrorY = 0;
   private visualErrorZ = 0;
   private visualErrorYaw = 0;
   private lastReconcileErrM = 0;
@@ -112,6 +113,8 @@ export class NetGameController implements GameController {
       slot.yaw,
       slot.trackIndex,
       veh.nitroCapacity,
+      slot.y,
+      slot.pitch,
     );
     this.prevPredictedLocal = { ...this.predictedLocal };
     this.lastStepPerfMs = performance.now();
@@ -203,6 +206,7 @@ export class NetGameController implements GameController {
     this.localPlace = me.place;
 
     const oldX = this.predictedLocal.x + this.visualErrorX;
+    const oldY = this.predictedLocal.y + this.visualErrorY;
     const oldZ = this.predictedLocal.z + this.visualErrorZ;
     const oldYaw = normalizeAngle(this.predictedLocal.yaw + this.visualErrorYaw);
     const respawned = me.progress.respawnCount !== this.lastRespawnCount;
@@ -221,28 +225,33 @@ export class NetGameController implements GameController {
     }
 
     const errX = oldX - reconciled.x;
+    const errY = oldY - reconciled.y;
     const errZ = oldZ - reconciled.z;
     const errYaw = normalizeAngle(oldYaw - reconciled.yaw);
-    const errDist = Math.hypot(errX, errZ);
+    const errDist = Math.hypot(errX, errY, errZ);
     this.lastReconcileErrM = errDist;
 
     if (respawned || errDist > 6.0) {
       this.visualErrorX = 0;
+      this.visualErrorY = 0;
       this.visualErrorZ = 0;
       this.visualErrorYaw = 0;
       this.prevPredictedLocal = { ...reconciled };
     } else {
       // Absorb reconciliation error smoothly without snapping the car or chase camera
       this.visualErrorX = errX;
+      this.visualErrorY = errY;
       this.visualErrorZ = errZ;
       this.visualErrorYaw = errYaw;
       // Keep prevPredictedLocal offset aligned so sub-tick interpolation never jumps
       const shiftX = reconciled.x - this.predictedLocal.x;
+      const shiftY = reconciled.y - this.predictedLocal.y;
       const shiftZ = reconciled.z - this.predictedLocal.z;
       const shiftYaw = normalizeAngle(reconciled.yaw - this.predictedLocal.yaw);
       this.prevPredictedLocal = {
         ...this.prevPredictedLocal,
         x: this.prevPredictedLocal.x + shiftX,
+        y: this.prevPredictedLocal.y + shiftY,
         z: this.prevPredictedLocal.z + shiftZ,
         yaw: normalizeAngle(this.prevPredictedLocal.yaw + shiftYaw),
       };
@@ -317,9 +326,11 @@ export class NetGameController implements GameController {
     // Decay visual reconciliation position & yaw offsets smoothly
     const decay = Math.exp(-dt * 9);
     this.visualErrorX *= decay;
+    this.visualErrorY *= decay;
     this.visualErrorZ *= decay;
     this.visualErrorYaw *= decay;
     if (Math.abs(this.visualErrorX) < 0.005) this.visualErrorX = 0;
+    if (Math.abs(this.visualErrorY) < 0.005) this.visualErrorY = 0;
     if (Math.abs(this.visualErrorZ) < 0.005) this.visualErrorZ = 0;
     if (Math.abs(this.visualErrorYaw) < 0.002) this.visualErrorYaw = 0;
 
@@ -339,16 +350,26 @@ export class NetGameController implements GameController {
       const isLocal = p.id === this.localPlayerId;
       if (isLocal) {
         const interpX = lerp(this.prevPredictedLocal.x, this.predictedLocal.x, t);
+        const interpY = lerp(this.prevPredictedLocal.y, this.predictedLocal.y, t);
         const interpZ = lerp(this.prevPredictedLocal.z, this.predictedLocal.z, t);
         const interpYaw = lerpAngle(this.prevPredictedLocal.yaw, this.predictedLocal.yaw, t);
         const displayState: CarState = {
           ...this.predictedLocal,
           x: interpX + this.visualErrorX,
+          y: interpY + this.visualErrorY,
           z: interpZ + this.visualErrorZ,
           yaw: normalizeAngle(interpYaw + this.visualErrorYaw),
+          pitch: lerp(this.prevPredictedLocal.pitch, this.predictedLocal.pitch, t),
+          roll: lerp(this.prevPredictedLocal.roll, this.predictedLocal.roll, t),
           vx: lerp(this.prevPredictedLocal.vx, this.predictedLocal.vx, t),
+          vy: lerp(this.prevPredictedLocal.vy, this.predictedLocal.vy, t),
           vz: lerp(this.prevPredictedLocal.vz, this.predictedLocal.vz, t),
           yawRate: lerp(this.prevPredictedLocal.yawRate, this.predictedLocal.yawRate, t),
+          slopeGradient: lerp(
+            this.prevPredictedLocal.slopeGradient,
+            this.predictedLocal.slopeGradient,
+            t,
+          ),
           slipAngle: lerp(this.prevPredictedLocal.slipAngle, this.predictedLocal.slipAngle, t),
           lateralG: lerp(this.prevPredictedLocal.lateralG, this.predictedLocal.lateralG, t),
           weightTransfer: lerp(
@@ -398,7 +419,15 @@ export class NetGameController implements GameController {
             color: p.color,
             vinyl: p.vinyl ?? 'two-tone',
             isLocal: false,
-            state: createInitialCarState(slot.x, slot.z, slot.yaw, slot.trackIndex, veh.nitroCapacity),
+            state: createInitialCarState(
+              slot.x,
+              slot.z,
+              slot.yaw,
+              slot.trackIndex,
+              veh.nitroCapacity,
+              slot.y,
+              slot.pitch,
+            ),
             progress: createInitialProgress(0),
             place: idx + 1,
             steerAngle: 0,
@@ -504,6 +533,17 @@ export class NetGameController implements GameController {
       lateralG: local.state.lateralG,
       place: local.place,
       totalRacers: this.renderCars.length,
+      isSprint: !this.track.isClosed,
+      courseLabel:
+        this.track.format === 'downhill'
+          ? 'KUROYAMA PEAK · DOWNHILL'
+          : this.track.format === 'uphill'
+            ? 'KUROYAMA PEAK · UPHILL'
+            : 'KUROYAMA PASS · CIRCUIT',
+      progressPct: local.progress.progressPct,
+      elevationM: Math.round(this.track.altitudeBaseM + local.state.y),
+      gradePct: Number((local.state.slopeGradient * 100).toFixed(1)),
+      pitchDeg: Number(((local.state.pitch * 180) / Math.PI).toFixed(1)),
       lap: Math.min(this.laps, local.progress.lap + 1),
       totalLaps: this.laps,
       raceTimeMs: this.raceTimeMs,

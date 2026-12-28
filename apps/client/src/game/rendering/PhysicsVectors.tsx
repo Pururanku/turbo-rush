@@ -30,8 +30,8 @@ export function PhysicsVectors({ controller }: { controller: GameController }) {
     if (!show || !isTestHooksEnabled()) return;
     const local = controller.getLocalRenderCar();
     if (!local) return;
-    const { x, z, yaw, vx, vz } = local.state;
-    const y = 1.65;
+    const { x, y: carY, z, yaw, vx, vz } = local.state;
+    const y = carY + 1.65;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const rx = -fz;

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isTrackId, type TrackId } from '@turbo-rush/shared';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { CheckpointArrow } from '../components/hud/CheckpointArrow';
 import { Countdown } from '../components/hud/Countdown';
@@ -27,8 +28,18 @@ declare global {
   interface Window {
     __TURBO_RUSH__?: {
       phase: string;
-      localState: { x: number; z: number; yaw: number; speed: number; drifting: boolean } | null;
-      remotes: { id: string; x: number; z: number }[];
+      localState: {
+        x: number;
+        y: number;
+        z: number;
+        yaw: number;
+        pitch: number;
+        speed: number;
+        gradePct: number;
+        progressPct: number;
+        drifting: boolean;
+      } | null;
+      remotes: { id: string; x: number; y: number; z: number }[];
       results: unknown;
       cameraSamples?: { dt: number; speed: number; dist: number; fov: number; camY: number }[];
     };
@@ -41,6 +52,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const activeTimeOfDay = useAppStore((s) => s.activeTimeOfDay);
   const activeHandlingMode = useAppStore((s) => s.activeHandlingMode);
   const activeLaps = useAppStore((s) => s.activeLaps);
+  const soloTrackId = useAppStore((s) => s.soloTrackId);
   const soloLaps = useAppStore((s) => s.soloLaps);
   const soloBotCount = useAppStore((s) => s.soloBotCount);
   const nickname = useAppStore((s) => s.nickname);
@@ -100,8 +112,13 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         },
       });
     }
+    const queryTrackRaw = isTestHooksEnabled()
+      ? new URLSearchParams(window.location.search).get('track')
+      : null;
+    const chosenSoloTrack: TrackId = isTrackId(queryTrackRaw) ? queryTrackRaw : soloTrackId;
+
     return new LocalGameController({
-      trackId: 'kuroyama-pass',
+      trackId: chosenSoloTrack,
       handlingMode: soloHandlingMode,
       laps: soloLaps,
       playerNickname: nickname || 'Driver',
@@ -156,15 +173,19 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
           localState: local
             ? {
                 x: local.state.x,
+                y: local.state.y,
                 z: local.state.z,
                 yaw: local.state.yaw,
+                pitch: local.state.pitch,
                 speed: Math.hypot(local.state.vx, local.state.vz),
+                gradePct: Number((local.state.slopeGradient * 100).toFixed(1)),
+                progressPct: local.progress.progressPct,
                 drifting: local.state.drifting,
               }
             : null,
           remotes: all
             .filter((c) => !c.isLocal)
-            .map((c) => ({ id: c.id, x: c.state.x, z: c.state.z })),
+            .map((c) => ({ id: c.id, x: c.state.x, y: c.state.y, z: c.state.z })),
           results: controller.getResults(),
           cameraSamples: prevSamples,
         };

@@ -1,4 +1,4 @@
-import { formatTimeMs } from '@turbo-rush/shared';
+import { formatTimeMs, getTrack } from '@turbo-rush/shared';
 import { Button } from '../components/Button';
 import { Panel } from '../components/Panel';
 import { getSocket } from '../game/networking/socket';
@@ -47,6 +47,8 @@ export function Results() {
   };
 
   const winner = results?.entries[0];
+  const course = results ? getTrack(results.trackId) : null;
+  const isSprint = course ? !course.isClosed : false;
 
   return (
     <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-[#15171B] p-6">
@@ -54,7 +56,17 @@ export function Results() {
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#F4F0E8]/15 pb-4">
           <div>
             <p className="font-display text-[11px] uppercase tracking-[0.28em] text-[#E9AA54]">
-              {raceMode === 'multiplayer' ? 'Server-Confirmed Timing Sheet' : 'Kuroyama Pass Run Complete'}
+              {course
+                ? `${course.name} · ${
+                    course.format === 'downhill'
+                      ? `Downhill Sprint (${course.elevationChangeM}m)`
+                      : course.format === 'uphill'
+                        ? `Uphill Sprint (+${course.elevationChangeM}m)`
+                        : `Mountain Circuit (${results?.laps ?? 1} Laps)`
+                  }`
+                : raceMode === 'multiplayer'
+                  ? 'Server-Confirmed Timing Sheet'
+                  : 'Kuroyama Pass Run Complete'}
             </p>
             <h1 className="font-display mt-1 text-4xl font-black italic text-[#F4F0E8]">
               RACE <span className="text-[#D92C32]">RESULTS</span>
@@ -80,7 +92,7 @@ export function Results() {
                 <th className="py-2 pr-3">Driver</th>
                 <th className="py-2 pr-3">Machine</th>
                 <th className="py-2 pr-3">Total Time</th>
-                <th className="py-2 pr-3">Best Lap</th>
+                <th className="py-2 pr-3">{isSprint ? 'Sector Split' : 'Best Lap'}</th>
                 <th className="py-2">Status</th>
               </tr>
             </thead>

@@ -56,6 +56,13 @@ export function PhysicsDebugOverlay({ handlingMode }: { handlingMode: string }) 
         </span>
         <span>Handbrake:</span>
         <span className="text-right">{r.handbrakeActive ? 'ON' : 'OFF'}</span>
+        <span>Elevation:</span>
+        <span className="text-right">{r.elevationM} m</span>
+        <span>Road Grade:</span>
+        <span className="text-right">
+          {r.gradePct > 0 ? '+' : ''}
+          {r.gradePct.toFixed(1)}% ({r.pitchDeg.toFixed(1)}°)
+        </span>
         <span>Auto Stab:</span>
         <span className="text-right">{r.stabilizationApplied.toFixed(2)}</span>
       </div>

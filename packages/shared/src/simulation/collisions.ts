@@ -22,6 +22,9 @@ export function resolveCarCollisions(cars: CollidableCar[]): string[] {
       const b = cars[j];
       if (!b.active) continue;
 
+      const dy = Math.abs(b.state.y - a.state.y);
+      if (dy > 2.6) continue;
+
       const dx = b.state.x - a.state.x;
       const dz = b.state.z - a.state.z;
       const distSq = dx * dx + dz * dz;

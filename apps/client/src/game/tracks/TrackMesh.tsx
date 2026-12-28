@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { BufferAttribute, BufferGeometry, DoubleSide } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Euler } from 'three';
 import type { BuiltTrack, TimeOfDay } from '@turbo-rush/shared';
 import { getToonGradient3 } from '../rendering/toonMaterials';
 import {
@@ -9,9 +9,10 @@ import {
 } from './textures';
 
 /**
- * Builds the Kuroyama Mountain Pass road ribbon, seamless concrete shoulders,
- * sloped mountainside cliffs, valley drop-off embankments, and layered distant peaks.
- * The drivable road surface stays strictly at y=0 to match server physics 1:1.
+ * Builds the 3D elevated mountain road ribbon (with cross-slope banking),
+ * seamless retaining walls, forested cliffside slopes, valley embankments,
+ * sloped checkered start/finish timing lines, and panoramic mountain silhouettes.
+ * Matches the authoritative shared 3D road profile 1:1.
  */
 export function TrackMesh({
   track,
@@ -20,42 +21,69 @@ export function TrackMesh({
   track: BuiltTrack;
   timeOfDay?: TimeOfDay;
 }) {
-  const { roadGeo, cliffGeo, valleyGeo, startPos, startYaw } = useMemo(() => {
+  const {
+    roadGeo,
+    cliffGeo,
+    valleyGeo,
+    startMarker,
+    finishMarker,
+    bounds,
+  } = useMemo(() => {
     const samples = track.samples;
     const count = samples.length;
     const halfW = track.halfWidth;
+    const ringVerts = track.isClosed ? count + 1 : count;
+    const segCount = track.isClosed ? count : count - 1;
 
-    // 1. Road ribbon (exact y=0 matching physics width + narrow shoulder apron)
-    const roadPositions = new Float32Array((count + 1) * 2 * 3);
-    const roadUvs = new Float32Array((count + 1) * 2 * 2);
+    // 1. 3D Road ribbon matching exact physics elevation + banking
+    const roadPositions = new Float32Array(ringVerts * 2 * 3);
+    const roadUvs = new Float32Array(ringVerts * 2 * 2);
     const roadIndices: number[] = [];
 
     // 2. Left mountain cliffside slope rising seamlessly from left road shoulder
-    const cliffPositions = new Float32Array((count + 1) * 3 * 3);
-    const cliffUvs = new Float32Array((count + 1) * 3 * 2);
+    const cliffPositions = new Float32Array(ringVerts * 3 * 3);
+    const cliffUvs = new Float32Array(ringVerts * 3 * 2);
     const cliffIndices: number[] = [];
 
     // 3. Right valley embankment dropping smoothly from right shoulder
-    const valleyPositions = new Float32Array((count + 1) * 2 * 3);
+    const valleyPositions = new Float32Array(ringVerts * 2 * 3);
     const valleyIndices: number[] = [];
 
-    for (let i = 0; i <= count; i++) {
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+
+    for (let i = 0; i < ringVerts; i++) {
       const smp = samples[i % count];
+      if (smp.x < minX) minX = smp.x;
+      if (smp.x > maxX) maxX = smp.x;
+      if (smp.y < minY) minY = smp.y;
+      if (smp.y > maxY) maxY = smp.y;
+      if (smp.z < minZ) minZ = smp.z;
+      if (smp.z > maxZ) maxZ = smp.z;
+
       const vCoord = (i * track.sampleSpacing) / 14;
       const roadW = halfW + 0.6;
+      const bankDrop = Math.sin(smp.banking) * roadW;
 
-      // Road vertices
+      // Exact physics surface height at left (+roadW) and right (-roadW) edges
       const lx = smp.x + smp.nx * roadW;
+      const ly = smp.y - bankDrop;
       const lz = smp.z + smp.nz * roadW;
+
       const rx = smp.x - smp.nx * roadW;
+      const ry = smp.y + bankDrop;
       const rz = smp.z - smp.nz * roadW;
 
       const vi = i * 2;
       roadPositions[vi * 3] = lx;
-      roadPositions[vi * 3 + 1] = 0.0;
+      roadPositions[vi * 3 + 1] = ly;
       roadPositions[vi * 3 + 2] = lz;
       roadPositions[(vi + 1) * 3] = rx;
-      roadPositions[(vi + 1) * 3 + 1] = 0.0;
+      roadPositions[(vi + 1) * 3 + 1] = ry;
       roadPositions[(vi + 1) * 3 + 2] = rz;
 
       roadUvs[vi * 2] = 0;
@@ -63,38 +91,37 @@ export function TrackMesh({
       roadUvs[(vi + 1) * 2] = 1;
       roadUvs[(vi + 1) * 2 + 1] = vCoord;
 
-      // Cliffside strip: base at road shoulder -> mid retaining ridge (+4.5m) -> forested ridge (+24..38m)
-      const angle = (i / count) * Math.PI * 2;
-      const ridgeH = 22 + Math.sin(angle * 5) * 9 + Math.cos(angle * 9) * 5;
+      // Left cliffside strip anchored to exact road elevation ly
+      const phase = (i / Math.max(1, count)) * Math.PI * 2;
+      const ridgeH = 20 + Math.sin(phase * 5) * 7 + Math.cos(phase * 9) * 4;
       const ci = i * 3;
-      // v0: road left edge
       cliffPositions[ci * 3] = lx;
-      cliffPositions[ci * 3 + 1] = -0.05;
+      cliffPositions[ci * 3 + 1] = ly - 0.06;
       cliffPositions[ci * 3 + 2] = lz;
       cliffUvs[ci * 2] = 0;
       cliffUvs[ci * 2 + 1] = vCoord;
-      // v1: retaining wall lip (+2.6m out, +3.6m up)
+
       cliffPositions[(ci + 1) * 3] = smp.x + smp.nx * (roadW + 2.6);
-      cliffPositions[(ci + 1) * 3 + 1] = 3.8;
+      cliffPositions[(ci + 1) * 3 + 1] = ly + 3.8;
       cliffPositions[(ci + 1) * 3 + 2] = smp.z + smp.nz * (roadW + 2.6);
       cliffUvs[(ci + 1) * 2] = 0.3;
       cliffUvs[(ci + 1) * 2 + 1] = vCoord;
-      // v2: high mountain slope (+30m out, +ridgeH up)
-      cliffPositions[(ci + 2) * 3] = smp.x + smp.nx * (roadW + 30);
-      cliffPositions[(ci + 2) * 3 + 1] = ridgeH;
-      cliffPositions[(ci + 2) * 3 + 2] = smp.z + smp.nz * (roadW + 30);
+
+      cliffPositions[(ci + 2) * 3] = smp.x + smp.nx * (roadW + 24);
+      cliffPositions[(ci + 2) * 3 + 1] = ly + ridgeH;
+      cliffPositions[(ci + 2) * 3 + 2] = smp.z + smp.nz * (roadW + 24);
       cliffUvs[(ci + 2) * 2] = 1;
       cliffUvs[(ci + 2) * 2 + 1] = vCoord;
 
-      // Valley drop-off embankment on right side
+      // Right valley embankment anchored to exact road elevation ry
       valleyPositions[vi * 3] = rx;
-      valleyPositions[vi * 3 + 1] = -0.05;
+      valleyPositions[vi * 3 + 1] = ry - 0.06;
       valleyPositions[vi * 3 + 2] = rz;
-      valleyPositions[(vi + 1) * 3] = smp.x - smp.nx * (roadW + 26);
-      valleyPositions[(vi + 1) * 3 + 1] = -14;
-      valleyPositions[(vi + 1) * 3 + 2] = smp.z - smp.nz * (roadW + 26);
+      valleyPositions[(vi + 1) * 3] = smp.x - smp.nx * (roadW + 28);
+      valleyPositions[(vi + 1) * 3 + 1] = ry - 24;
+      valleyPositions[(vi + 1) * 3 + 2] = smp.z - smp.nz * (roadW + 28);
 
-      if (i < count) {
+      if (i < segCount) {
         roadIndices.push(vi, vi + 1, vi + 2, vi + 1, vi + 3, vi + 2);
 
         const c0 = ci;
@@ -126,13 +153,34 @@ export function TrackMesh({
     vGeo.setIndex(valleyIndices);
     vGeo.computeVertexNormals();
 
-    const s0 = samples[0];
+    const g0 = track.checkpoints[0];
+    const startRot = new Euler(-g0.pitch, Math.atan2(g0.htx, g0.htz), 0, 'YXZ');
+
+    const gEnd = track.checkpoints[track.checkpoints.length - 1];
+    const finishRot = !track.isClosed
+      ? new Euler(-gEnd.pitch, Math.atan2(gEnd.htx, gEnd.htz), 0, 'YXZ')
+      : null;
+
+    const cx = (minX + maxX) / 2;
+    const cz = (minZ + maxZ) / 2;
+    const radius = Math.max(420, Math.hypot(maxX - minX, maxZ - minZ) * 0.62);
+
     return {
       roadGeo: rGeo,
       cliffGeo: cGeo,
       valleyGeo: vGeo,
-      startPos: [s0.x, 0.02, s0.z] as [number, number, number],
-      startYaw: Math.atan2(s0.tx, s0.tz),
+      startMarker: {
+        pos: [g0.x, g0.y + 0.04, g0.z] as [number, number, number],
+        rot: startRot,
+      },
+      finishMarker:
+        finishRot && !track.isClosed
+          ? {
+              pos: [gEnd.x, gEnd.y + 0.04, gEnd.z] as [number, number, number],
+              rot: finishRot,
+            }
+          : null,
+      bounds: { cx, cz, minY, maxY, radius },
     };
   }, [track]);
 
@@ -141,9 +189,9 @@ export function TrackMesh({
   const wallTex = useMemo(() => getRetainingWallTexture(), []);
   const gradient3 = useMemo(() => getToonGradient3(), []);
 
-  // Layered distant Kuroyama mountain range peaks encircling the circuit
+  // Layered distant Kuroyama mountain range peaks encircling the entire course
   const distantPeaks = useMemo(() => {
-    const peaks: { x: number; z: number; r: number; h: number; shade: string }[] = [];
+    const peaks: { x: number; y: number; z: number; r: number; h: number; shade: string }[] = [];
     const ringColors =
       timeOfDay === 'twilight'
         ? ['#231F3A', '#1B1A30']
@@ -151,21 +199,24 @@ export function TrackMesh({
           ? ['#2B3B3A', '#374847']
           : ['#121D30', '#18253C'];
 
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      const dist = i % 2 === 0 ? 540 : 680;
-      const cx = 0;
-      const cz = -150;
+    const baseFloor = bounds.minY - 55;
+    const peakMinH = Math.max(150, bounds.maxY - bounds.minY + 140);
+
+    for (let i = 0; i < 30; i++) {
+      const a = (i / 30) * Math.PI * 2;
+      const dist = bounds.radius + (i % 2 === 0 ? 220 : 380);
+      const h = peakMinH + ((i * 53) % 180);
       peaks.push({
-        x: cx + Math.cos(a) * dist,
-        z: cz + Math.sin(a) * dist,
-        r: 130 + ((i * 29) % 90),
-        h: 115 + ((i * 47) % 130),
+        x: bounds.cx + Math.cos(a) * dist,
+        y: baseFloor + h / 2,
+        z: bounds.cz + Math.sin(a) * dist,
+        r: 180 + ((i * 37) % 130),
+        h,
         shade: ringColors[i % 2],
       });
     }
     return peaks;
-  }, [timeOfDay]);
+  }, [timeOfDay, bounds]);
 
   const valleyColor =
     timeOfDay === 'overcast' ? '#24352C' : timeOfDay === 'twilight' ? '#1E2926' : '#16231F';
@@ -174,13 +225,17 @@ export function TrackMesh({
 
   return (
     <group>
-      {/* Mountain basin ground plane well below road elevation */}
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, -6.5, -150]} receiveShadow>
-        <planeGeometry args={[2400, 2400]} />
+      {/* Mountain basin floor safely below the lowest road elevation */}
+      <mesh
+        rotation={[-Math.PI / 2, 0, 0]}
+        position={[bounds.cx, bounds.minY - 42, bounds.cz]}
+        receiveShadow
+      >
+        <planeGeometry args={[bounds.radius * 5.2, bounds.radius * 5.2]} />
         <meshToonMaterial color={groundColor} gradientMap={gradient3} />
       </mesh>
 
-      {/* Main Kuroyama Mountain Pass asphalt road */}
+      {/* Main 3D elevated asphalt road */}
       <mesh geometry={roadGeo} receiveShadow>
         <meshStandardMaterial
           map={asphalt}
@@ -208,15 +263,27 @@ export function TrackMesh({
         />
       </mesh>
 
-      {/* Checkered start/finish timing line */}
-      <mesh position={startPos} rotation={[-Math.PI / 2, 0, startYaw]}>
-        <planeGeometry args={[track.halfWidth * 1.96, 5.0]} />
-        <meshStandardMaterial map={startTex} roughness={0.78} />
-      </mesh>
+      {/* Checkered Start (or Start/Finish on circuit) timing strip aligned to road slope */}
+      <group position={startMarker.pos} rotation={startMarker.rot}>
+        <mesh rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[track.halfWidth * 1.96, 5.0]} />
+          <meshStandardMaterial map={startTex} roughness={0.78} />
+        </mesh>
+      </group>
+
+      {/* Point-to-point Finish timing strip */}
+      {finishMarker && (
+        <group position={finishMarker.pos} rotation={finishMarker.rot}>
+          <mesh rotation={[-Math.PI / 2, 0, 0]}>
+            <planeGeometry args={[track.halfWidth * 1.96, 5.5]} />
+            <meshStandardMaterial map={startTex} roughness={0.78} />
+          </mesh>
+        </group>
+      )}
 
       {/* Layered distant mountain silhouettes */}
       {distantPeaks.map((p, idx) => (
-        <mesh key={idx} position={[p.x, p.h / 2 - 22, p.z]}>
+        <mesh key={idx} position={[p.x, p.y, p.z]}>
           <coneGeometry args={[p.r, p.h, 6]} />
           <meshToonMaterial color={p.shade} gradientMap={gradient3} />
         </mesh>

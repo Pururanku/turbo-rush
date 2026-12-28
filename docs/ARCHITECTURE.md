@@ -8,15 +8,15 @@ flowchart TB
         CTRL["GameController<br/>(Local / Net)"]
         PRED["Prediction & Reconciliation<br/>(stepCar)"]
         BUF["Snapshot Buffer<br/>(100 ms interpolation)"]
-        R3F["Three.js / WebGL2<br/>Track, Cars, City, Effects"]
-        RAP["Rapier Physics<br/>(Cosmetic Corner Cones)"]
+        R3F["Three.js / WebGL2<br/>3D Touge Road, Cars, Forest, Effects"]
+        RAP["Rapier Physics<br/>(Cosmetic Corner Pylons)"]
         SND["Web Audio Synthesizer"]
     end
 
     subgraph Shared["packages/shared (Pure TypeScript)"]
         CONST[Constants & Event Contracts]
-        TRACK[Centripetal Spline & Neon Circuit]
-        SIM["stepCar, Collisions, Progress,<br/>Standings, Autopilot, RaceSimulation"]
+        TRACK["3D Centripetal Splines<br/>Kuroyama Pass & Peak Run"]
+        SIM["stepCar (3D Slope/Drift), Collisions,<br/>Progress, Standings, Autopilot, RaceSimulation"]
         VAL[Validation Guards]
     end
 
@@ -49,12 +49,16 @@ flowchart TB
 | `apps/server` | `@turbo-rush/server` | Authoritative Node.js game server, room state machine, rate limiting, production static serving |
 | `apps/client` | `@turbo-rush/client` | React 19 UI, Zustand stores, R3F/Three.js WebGL2 rendering, client prediction & interpolation |
 
-## 3. Physics Architecture Decision (Documented Deviation)
-The **authoritative vehicle physics** runs a deterministic pure-TypeScript arcade model (`packages/shared/src/simulation/vehicle.ts`) on a flat closed circuit with analytic track-boundary collision and pairwise circle-vs-circle car collisions.
+## 3. Physics Architecture Decision (3D Elevation-Aware Road-Constrained Model)
+The **authoritative vehicle physics** runs a deterministic pure-TypeScript dual-axle arcade-simulation bicycle model (`packages/shared/src/simulation/vehicle.ts`) constrained to a continuous interpolated 3D road profile (`packages/shared/src/tracks/buildTrack.ts` & `query.ts`):
+- **3D Road Profile:** Every track sample carries world position `(x, y, z)`, 3D unit tangent `(tx, ty, tz)`, 3D surface normal `(upX, upY, upZ)`, pitch, gradient (`dy / ds_horiz`), curvature, cross-slope banking, and cumulative 3D arc length `s`. Both closed-loop circuits (**Kuroyama Mountain Pass**, 1.73 km, 47 m relief) and open point-to-point sprints (**Kuroyama Peak Run — Downhill / Uphill**, 4.26 km, 350 m elevation change, 8.22% average grade) share the exact same authoritative representation.
+- **Gravity & Slope Forces:** Longitudinal (`-g * sin(headingSlope)`) and cross-slope lateral gravity components project continuously along the vehicle's heading and right axes, resisting uphill climbs, accelerating downhill descents (with bounded overspeed and lighter downhill coast drag), and shifting front/rear tire load transfer on slopes.
+- **Switchback & Elevation Safety:** Local segment continuity plus vertical elevation weighting prevent vehicles, checkpoints, and pairwise car-to-car collisions (`|dy| > 2.6 m` skip) from cross-triggering across stacked switchbacks.
+- **Visual Decoupling & Chase Camera:** Visual surface pitch/roll alignment is smoothed independently of physics, cosmetic chassis suspension roll/pitch/bump is isolated inside `CarModel.tsx`, and the critically-damped chase camera (`chaseCameraSolver.ts`) follows the sub-tick interpolated visual root transform after vehicle transforms commit each frame.
 
-**Why?** Server-authoritative multiplayer with client-side prediction and server reconciliation requires cheap, bit-deterministic replay of pending input frames on every incoming snapshot (`15 Hz`). Running and snapshotting a full rigid-body physics world on every client reconciliation tick adds substantial overhead and non-determinism risk. Sharing `stepCar()` directly guarantees the server and client compute identical single-car motion, while car-to-car collisions remain strictly server-authoritative.
+**Why road-constrained instead of full 3D rigid-body?** Server-authoritative multiplayer with client-side prediction and server reconciliation requires cheap, bit-deterministic replay of pending input frames on every incoming snapshot (`15 Hz`). Sharing `stepCar()` guarantees `< 0.001 m` 3D prediction parity between client and server while delivering genuine uphill/downhill physics, progressive drifting, and stable multiplayer sync.
 
-**Where Rapier (`@react-three/rapier`) is used:** Client-side cosmetic dynamic props (knockable neon traffic cones along corner apexes on Medium/High presets). The local car drives a `kinematicPosition` proxy body inside Rapier's `<Physics>` world so players can scatter cones dynamically without affecting authoritative lap times.
+**Where Rapier (`@react-three/rapier`) is used:** Client-side cosmetic dynamic props (knockable safety pylons placed on sloped local ground pads at hairpin apexes on Medium/High/Ultra presets). The local car drives a `kinematicPosition` proxy body inside Rapier's `<Physics>` world so players can scatter pylons dynamically without affecting authoritative race times.
 
 ## 4. Key Dependencies (Installed Majors)
 - **Frontend:** `react@19`, `three@0.174`, `@react-three/fiber@9`, `@react-three/drei@10`, `@react-three/postprocessing@3`, `@react-three/rapier@2`, `zustand@5`, `socket.io-client@4`, `tailwindcss@4`, `@fontsource/orbitron`, `@fontsource/inter`, `vite@6`

@@ -84,7 +84,7 @@ export class RaceSession {
       trackId: this.room.settings.trackId,
       timeOfDay: this.room.settings.timeOfDay,
       handlingMode: this.room.settings.handlingMode,
-      laps: this.room.settings.laps,
+      laps: this.sim.laps,
       grid: this.grid,
     });
 
@@ -255,7 +255,7 @@ export class RaceSession {
         trackId: this.room.settings.trackId,
         timeOfDay: this.room.settings.timeOfDay,
         handlingMode: this.room.settings.handlingMode,
-        laps: this.room.settings.laps,
+        laps: this.sim.laps,
         grid: this.grid,
       },
       startAt: this.startAtMs,

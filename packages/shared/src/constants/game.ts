@@ -50,13 +50,49 @@ export type VinylStyle = (typeof VINYL_STYLES)[number];
 export const TIME_OF_DAY_OPTIONS = ['midnight', 'twilight', 'overcast'] as const;
 export type TimeOfDay = (typeof TIME_OF_DAY_OPTIONS)[number];
 
-export type TrackId = 'kuroyama-pass';
+export type RaceFormat = 'circuit' | 'downhill' | 'uphill';
 
-export const AVAILABLE_TRACKS: readonly { id: TrackId; name: string; subtitle: string; enabled: boolean }[] = [
+export type TrackId =
+  | 'kuroyama-pass'
+  | 'kuroyama-peak-downhill'
+  | 'kuroyama-peak-uphill';
+
+export interface TrackCatalogEntry {
+  id: TrackId;
+  name: string;
+  subtitle: string;
+  format: RaceFormat;
+  formatLabel: string;
+  difficulty: 'Intermediate' | 'Technical' | 'Challenging';
+  enabled: boolean;
+}
+
+export const AVAILABLE_TRACKS: readonly TrackCatalogEntry[] = [
   {
     id: 'kuroyama-pass',
     name: 'Kuroyama Mountain Pass',
-    subtitle: '黒山峠 · Technical Touge Circuit',
+    subtitle: '黒山峠 · Elevated Touge Circuit',
+    format: 'circuit',
+    formatLabel: 'Mountain Circuit',
+    difficulty: 'Intermediate',
+    enabled: true,
+  },
+  {
+    id: 'kuroyama-peak-downhill',
+    name: 'Kuroyama Peak Run — Downhill',
+    subtitle: '黒山山頂下り · Summit-to-Valley Descent',
+    format: 'downhill',
+    formatLabel: 'Downhill Sprint',
+    difficulty: 'Technical',
+    enabled: true,
+  },
+  {
+    id: 'kuroyama-peak-uphill',
+    name: 'Kuroyama Peak Run — Uphill',
+    subtitle: '黒山山頂登り · Base-to-Summit Climb',
+    format: 'uphill',
+    formatLabel: 'Uphill Sprint',
+    difficulty: 'Challenging',
     enabled: true,
   },
 ];

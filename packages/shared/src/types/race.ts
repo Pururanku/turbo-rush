@@ -3,11 +3,16 @@ import type { VehicleId } from './vehicle';
 
 export interface CarState {
   x: number;
+  y: number; // world road surface elevation in meters
   z: number;
   yaw: number; // radians, forward = (sin yaw, cos yaw)
+  pitch: number; // road-aligned pitch in radians (+ uphill, - downhill)
+  roll: number; // road-aligned cross-slope roll in radians
   vx: number;
+  vy: number; // vertical velocity along road surface (m/s)
   vz: number;
   yawRate: number;
+  slopeGradient: number; // signed road gradient along heading (dy / ds_horiz)
   nitro: number; // Turbo Boost pressure reserve
   nitroCooldown: number;
   boostTimer: number;
@@ -35,6 +40,7 @@ export interface RacerProgress {
   nextCheckpoint: number;
   lastCheckpointIndex: number;
   distance: number; // monotonic total progress in meters
+  progressPct: number; // 0..100 course completion percentage
   finished: boolean;
   finishTimeMs: number | null;
   bestLapMs: number | null;

@@ -59,7 +59,7 @@ export class RaceSimulation {
     handlingMode: HandlingMode = 'balanced',
   ) {
     this.track = track;
-    this.laps = laps;
+    this.laps = track.isClosed ? laps : 1;
     this.roomCode = roomCode;
     this.handlingMode = handlingMode;
 
@@ -72,6 +72,8 @@ export class RaceSimulation {
         slotDef.yaw,
         slotDef.trackIndex,
         vehicle.nitroCapacity,
+        slotDef.y,
+        slotDef.pitch,
       );
       this.racers.set(entrant.id, {
         entrant,
@@ -129,11 +131,16 @@ export class RaceSimulation {
     racer.state = {
       ...racer.state,
       x: gate.x + gate.nx * lateralSlot,
+      y: gate.y,
       z: gate.z + gate.nz * lateralSlot,
-      yaw: Math.atan2(gate.tx, gate.tz),
+      yaw: Math.atan2(gate.htx, gate.htz),
+      pitch: gate.pitch,
+      roll: 0,
       vx: 0,
+      vy: 0,
       vz: 0,
       yawRate: 0,
+      slopeGradient: Math.tan(gate.pitch),
       drifting: false,
       trackIndex: gate.sampleIndex,
     };
@@ -279,6 +286,7 @@ export class RaceSimulation {
         this.raceTimeMs,
         racer.wrongWayTimer,
         dt,
+        racer.state.y,
       );
       racer.progress = upd.progress;
       racer.wrongWayTimer = upd.wrongWayTimer;

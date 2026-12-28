@@ -49,13 +49,17 @@ export function useCameraUpdater(controller: GameController): CameraUpdaterHandl
     }
 
     const { x, z, yaw, vx, vz } = localTransform;
+    const y = localTransform.y ?? 0;
+    const pitch = localTransform.pitch ?? 0;
     const fx = Math.sin(yaw);
     const fz = Math.cos(yaw);
     const speed = Math.hypot(vx, vz);
 
     if (cameraMode === 'hood') {
-      camera.position.set(x + fx * 0.65, 1.38, z + fz * 0.65);
-      lookVec.current.set(x + fx * 30, 1.05, z + fz * 30);
+      const cosP = Math.cos(pitch);
+      const sinP = Math.sin(pitch);
+      camera.position.set(x + fx * 0.65 * cosP, y + 1.38 + sinP * 0.65, z + fz * 0.65 * cosP);
+      lookVec.current.set(x + fx * 30 * cosP, y + 1.05 + sinP * 30, z + fz * 30 * cosP);
       camera.lookAt(lookVec.current);
 
       if (camera instanceof PerspectiveCamera) {
@@ -72,8 +76,8 @@ export function useCameraUpdater(controller: GameController): CameraUpdaterHandl
 
     if (cameraMode === 'cinematic') {
       const t = elapsedTimeS * 0.32;
-      camera.position.set(x + Math.sin(t) * 11, 5.2, z + Math.cos(t) * 11);
-      lookVec.current.set(x + fx * 3, 0.9, z + fz * 3);
+      camera.position.set(x + Math.sin(t) * 11, y + 5.2, z + Math.cos(t) * 11);
+      lookVec.current.set(x + fx * 3, y + 0.9, z + fz * 3);
       camera.lookAt(lookVec.current);
       return;
     }
