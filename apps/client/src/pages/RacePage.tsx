@@ -425,11 +425,10 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const handleLeave = () => {
     setMenuOpen(false);
     if (raceMode === 'multiplayer') {
-      getSocket().emit('room:leave', () => {
-        useAppStore.getState().setRoom(null);
-        useAppStore.getState().setPlayerRole('racer');
-        setScreen('menu');
-      });
+      getSocket().emit('room:leave', () => undefined);
+      useAppStore.getState().setRoom(null);
+      useAppStore.getState().setPlayerRole('racer');
+      setScreen('menu');
     } else {
       setScreen('menu');
     }

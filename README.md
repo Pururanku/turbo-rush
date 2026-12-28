@@ -90,7 +90,7 @@
 
 ---
 
-## Quick Start (Local & LAN Multiplayer)
+## Quick Start (Local, GitHub Codespaces & Windows LAN)
 
 ```bash
 # Install monorepo dependencies
@@ -100,15 +100,16 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173` in multiple browser windows (or regular + Incognito) for local multiplayer, or open an invite link `http://localhost:5173/?join=ROOMCODE`.
+Open `http://localhost:5173` in multiple browser windows (or regular + Incognito) for local multiplayer.
 
 ```bash
-# Production build + unified single-port LAN server (:3001)
+# Unified single-port production server (serves frontend + Socket.IO on PORT, default 3001)
 npm run build
-NODE_ENV=production npm start
+npm start
 ```
 
-Teammates on the same Wi-Fi/LAN open `http://<HOST_IP>:3001` (allow port `3001` through Windows Firewall if prompted). See [docs/INSTALLATION.md](docs/INSTALLATION.md) and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for Render + Vercel setup.
+- **GitHub Codespaces:** Run `npm run build && npm start` (`.devcontainer/devcontainer.json` forwards port `3001`), set port `3001` visibility to **Public** in the **Ports** tab, and share `https://<codespace>-3001.app.github.dev` (or a `/?join=CODE` invite link).
+- **Windows LAN (PowerShell):** Run `npm.cmd run build; npm.cmd start` — the server prints your exact `http://<HOST_IP>:3001` LAN URL automatically (allow port `3001` in Windows Firewall). See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for exact firewall rules, custom `PORT` setup, and troubleshooting.
 
 ---
 

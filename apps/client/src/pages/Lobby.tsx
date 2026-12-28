@@ -134,10 +134,10 @@ export function Lobby() {
   };
 
   const leaveRoom = () => {
-    getSocket().emit('room:leave', () => {
-      setRoom(null);
-      setScreen('multiplayer');
-    });
+    getSocket().emit('room:leave', () => undefined);
+    setRoom(null);
+    useAppStore.getState().setPlayerRole('racer');
+    setScreen('multiplayer');
   };
 
   return (

@@ -1,0 +1,13 @@
+{
+  "name": "Turbo Rush: Midnight Pass",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:22",
+  "forwardPorts": [3001],
+  "portsAttributes": {
+    "3001": {
+      "label": "Turbo Rush (Web + Socket.IO)",
+      "onAutoForward": "notify",
+      "visibility": "public"
+    }
+  },
+  "postCreateCommand": "npm install && npm run build"
+}

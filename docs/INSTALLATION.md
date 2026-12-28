@@ -33,22 +33,27 @@
 
 5. Open `http://localhost:5173` in your browser. For a quick two-player local test, open a second Incognito window or a different browser to `http://localhost:5173`.
 
-## LAN Multiplayer (Classroom / Lab Fallback)
+## Remote & LAN Multiplayer Quick Start
 
-Both the Vite dev server and the production Node.js server bind to `0.0.0.0`:
+Both the Vite dev server and the unified single-port production server bind to `0.0.0.0`:
 
-1. Find the host computer's local IP address:
-   - Windows: `ipconfig` (look for **IPv4 Address**, e.g. `192.168.1.42`)
-   - macOS/Linux: `hostname -I` or `ifconfig`
-2. Allow ports `5173` (dev) or `3001` (production) through Windows Firewall if prompted.
-3. Have other group members on the same Wi-Fi/LAN open:
-   - Dev mode: `http://<HOST_IP>:5173` (Vite proxies `/socket.io` automatically)
-   - Production single-server mode:
-     ```bash
-     npm run build
-     NODE_ENV=production npm start
-     ```
-     Then open `http://<HOST_IP>:3001` on all devices.
+### Windows LAN Hosting (PowerShell)
+```powershell
+npm.cmd install
+npm.cmd run build
+npm.cmd start
+```
+The server prints your exact LAN address (e.g., `http://192.168.1.42:3001`). Teammates on the same Wi-Fi open that URL (or a lobby invite link `http://192.168.1.42:3001/?join=ROOMCODE`).
+
+### GitHub Codespaces (Remote Across Networks)
+```bash
+npm install
+npm run build
+npm start
+```
+Set forwarded port `3001` to **Public** in the Codespaces **Ports** tab and share the `https://<codespace>-3001.app.github.dev` URL.
+
+See [DEPLOYMENT.md](DEPLOYMENT.md) for Windows Firewall rules, custom `PORT` configuration, and troubleshooting.
 
 ## Verification Commands
 ```bash
