@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   isTrackId,
   isWeatherType,
@@ -33,6 +33,7 @@ import { soundEngine } from '../game/systems/audio';
 import type { GameController } from '../game/systems/GameController';
 import { KeyboardInput, isTestHooksEnabled } from '../game/systems/input';
 import { LocalGameController } from '../game/systems/LocalGameController';
+import { useGlobalEscape } from '../game/systems/useGlobalEscape';
 import { useAppStore } from '../stores/useAppStore';
 import { useRaceStore } from '../stores/useRaceStore';
 import { useSettingsStore, type CameraMode } from '../stores/useSettingsStore';
@@ -53,6 +54,8 @@ declare global {
       phase: string;
       weather: WeatherType;
       isSpectating: boolean;
+      paused: boolean;
+      inputSuppressed: boolean;
       localState: {
         x: number;
         y: number;
@@ -65,6 +68,7 @@ declare global {
         drifting: boolean;
         slipstream: number;
         inGutter: boolean;
+        steerInput: number;
       } | null;
       remotes: { id: string; x: number; y: number; z: number }[];
       results: unknown;
@@ -107,6 +111,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const soloHandlingMode = useSettingsStore((s) => s.handlingMode);
   const paused = useRaceStore((s) => s.paused);
   const finished = useRaceStore((s) => s.finished);
+  const phaseLabel = useRaceStore((s) => s.phaseLabel);
   const setPaused = useRaceStore((s) => s.setPaused);
   const resetHud = useRaceStore((s) => s.resetHud);
   const updateHud = useRaceStore((s) => s.updateHud);
@@ -140,29 +145,83 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const [photoNotice, setPhotoNotice] = useState<string | null>(null);
 
   const controllerRef = useRef<GameController | null>(null);
+  const inputRef = useRef<KeyboardInput | null>(null);
   const spectatorTargetRef = useRef<string | null>(null);
   spectatorTargetRef.current = spectatorTargetId;
+  const photoActiveRef = useRef(false);
+  photoActiveRef.current = photoConfig.active;
 
   const canUsePhotoMode = raceMode === 'solo' || isSpectating || finished;
   const canUsePhotoModeRef = useRef(canUsePhotoMode);
   canUsePhotoModeRef.current = canUsePhotoMode;
 
-  const togglePhotoMode = () => {
-    setPhotoConfig((prev) => {
-      if (prev.active) {
-        if (raceMode === 'solo') controllerRef.current?.setPaused?.(false);
-        return { ...prev, active: false };
+  const focusGameCanvas = useCallback(() => {
+    window.requestAnimationFrame(() => {
+      const canvas = document.querySelector('canvas');
+      if (canvas instanceof HTMLElement) {
+        canvas.focus({ preventScroll: true });
       }
-      if (!canUsePhotoModeRef.current) {
-        setPhotoNotice('Photo Mode is available in Solo, Spectator, Replay, or after finishing.');
-        window.setTimeout(() => setPhotoNotice(null), 2600);
-        return prev;
-      }
-      if (raceMode === 'solo') controllerRef.current?.setPaused?.(true);
-      return { ...DEFAULT_PHOTO_MODE_CONFIG, active: true };
     });
-  };
+  }, []);
 
+  const setMenuOpen = useCallback(
+    (open: boolean) => {
+      setPaused(open);
+      inputRef.current?.setSuppressed(open);
+      if (open) {
+        setQuickChatOpen(false);
+      } else {
+        focusGameCanvas();
+      }
+      // Pause simulation strictly in Solo mode; never pause authoritative multiplayer races
+      if (raceMode === 'solo') {
+        controllerRef.current?.setPaused?.(open);
+      }
+    },
+    [focusGameCanvas, raceMode, setPaused],
+  );
+
+  const exitPhotoMode = useCallback(() => {
+    setPhotoConfig((prev) => (prev.active ? { ...prev, active: false } : prev));
+    if (raceMode === 'solo') {
+      controllerRef.current?.setPaused?.(false);
+    }
+    inputRef.current?.setSuppressed(false);
+    focusGameCanvas();
+  }, [focusGameCanvas, raceMode]);
+
+  const togglePhotoMode = useCallback(() => {
+    if (photoActiveRef.current) {
+      exitPhotoMode();
+      return;
+    }
+    if (!canUsePhotoModeRef.current) {
+      setPhotoNotice('Photo Mode is available in Solo, Spectator, Replay, or after finishing.');
+      window.setTimeout(() => setPhotoNotice(null), 2600);
+      return;
+    }
+    setPaused(false);
+    setQuickChatOpen(false);
+    inputRef.current?.setSuppressed(true);
+    if (raceMode === 'solo') {
+      controllerRef.current?.setPaused?.(true);
+    }
+    setPhotoConfig({ ...DEFAULT_PHOTO_MODE_CONFIG, active: true });
+  }, [exitPhotoMode, raceMode, setPaused]);
+
+  // Dedicated global UI Escape handler decoupled from vehicle controls, canvas focus, and StrictMode updaters
+  const handleGlobalEscape = useCallback(() => {
+    if (photoActiveRef.current) {
+      exitPhotoMode();
+      return;
+    }
+    const currentlyPaused = useRaceStore.getState().paused;
+    setMenuOpen(!currentlyPaused);
+  }, [exitPhotoMode, setMenuOpen]);
+
+  useGlobalEscape(handleGlobalEscape, true);
+
+  // Vehicle movement & gameplay shortcuts (separate from global UI Escape)
   const input = useMemo(
     () =>
       new KeyboardInput({
@@ -181,24 +240,13 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         onQuickChatToggle: () => {
           if (raceMode === 'multiplayer') setQuickChatOpen((v) => !v);
         },
-        onEscape: () => {
-          setPhotoConfig((prev) => {
-            if (prev.active) {
-              if (raceMode === 'solo') controllerRef.current?.setPaused?.(false);
-              return { ...prev, active: false };
-            }
-            const next = !useRaceStore.getState().paused;
-            useRaceStore.getState().setPaused(next);
-            if (raceMode === 'solo') controllerRef.current?.setPaused?.(next);
-            return prev;
-          });
-        },
         onDevToggle: () => useSettingsStore.getState().toggleDevOverlay(),
         onPhysicsDebugToggle: () => useSettingsStore.getState().togglePhysicsDebug(),
       }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [isSpectating, raceMode],
   );
+  inputRef.current = input;
 
   const controller = useMemo<GameController>(() => {
     if (raceMode === 'multiplayer' && room && playerId) {
@@ -226,6 +274,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         onResults: (results) => {
           const rep = controllerRef.current?.getReplay?.();
           if (rep && rep.frames.length > 0) setLastReplay(rep);
+          setPaused(false);
           setRaceResults(results);
           setScreen('results');
         },
@@ -261,6 +310,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
       onFinished: (results) => {
         const rep = controllerRef.current?.getReplay?.();
         if (rep && rep.frames.length > 0) setLastReplay(rep);
+        setPaused(false);
         setRaceResults(results);
         setScreen('results');
       },
@@ -276,6 +326,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
 
     controllerRef.current = controller;
     resetHud();
+    input.setSuppressed(false);
     input.attach();
     controller.start();
     const initialCar = controller.getLocalRenderCar();
@@ -292,6 +343,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         controller.getLocalRenderCar();
 
       if (followed) {
+        const soloFrozen = raceMode === 'solo' && useRaceStore.getState().paused;
         let nearestDist = 999;
         for (const other of cars) {
           if (other.id === followed.id) continue;
@@ -303,15 +355,15 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
           if (d < nearestDist) nearestDist = d;
         }
         soundEngine.updateEngine(
-          Math.hypot(followed.state.vx, followed.state.vz),
-          followed.state.boostTimer > 0,
-          followed.state.rpm,
+          soloFrozen ? 0 : Math.hypot(followed.state.vx, followed.state.vz),
+          soloFrozen ? false : followed.state.boostTimer > 0,
+          soloFrozen ? 1100 : followed.state.rpm,
           followed.state.gear,
-          followed.state.drifting,
-          followed.state.driftFactor,
-          followed.state.inGutter,
+          soloFrozen ? false : followed.state.drifting,
+          soloFrozen ? 0 : followed.state.driftFactor,
+          soloFrozen ? false : followed.state.inGutter,
           controller.weather,
-          nearestDist,
+          soloFrozen ? 999 : nearestDist,
         );
       }
 
@@ -321,6 +373,8 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
           phase: hud.phaseLabel ?? 'unknown',
           weather: controller.weather,
           isSpectating,
+          paused: useRaceStore.getState().paused,
+          inputSuppressed: input.isSuppressed(),
           localState: followed
             ? {
                 x: followed.state.x,
@@ -334,6 +388,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
                 drifting: followed.state.drifting,
                 slipstream: followed.state.slipstream,
                 inGutter: followed.state.inGutter,
+                steerInput: followed.state.steerInput,
               }
             : null,
           remotes: cars
@@ -368,8 +423,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   }, [controller, input, resetHud, updateHud]);
 
   const handleLeave = () => {
-    setPaused(false);
-    controller.setPaused?.(false);
+    setMenuOpen(false);
     if (raceMode === 'multiplayer') {
       getSocket().emit('room:leave', () => {
         useAppStore.getState().setRoom(null);
@@ -385,6 +439,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const activeSpectatorCar =
     (spectatorTargetId ? renderCars.find((c) => c.id === spectatorTargetId) : undefined) ??
     renderCars[0];
+  const requireLeaveConfirm = raceMode === 'multiplayer' && !isSpectating && !finished;
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#15171B]">
@@ -465,7 +520,18 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
             )}
             <div className="flex flex-col items-end gap-2">
               <RaceTimer />
-              {raceMode === 'multiplayer' && <ConnectionBadge compact />}
+              <div className="pointer-events-auto flex items-center gap-2">
+                {raceMode === 'multiplayer' && <ConnectionBadge compact />}
+                <button
+                  type="button"
+                  onClick={() => setMenuOpen(!paused)}
+                  data-testid="hud-settings-btn"
+                  aria-label="Open Settings Menu"
+                  className="font-display cursor-pointer rounded-sm border border-[#F4F0E8]/25 bg-[#15171B]/90 px-2.5 py-1 text-[11px] font-bold uppercase tracking-wider text-[#F4F0E8] transition hover:border-[#E9AA54] hover:text-[#E9AA54]"
+                >
+                  Settings [Esc]
+                </button>
+              </div>
             </div>
           </div>
 
@@ -507,11 +573,11 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
           config={photoConfig}
           allowTimeOverride={raceMode === 'solo'}
           onChange={setPhotoConfig}
-          onExit={togglePhotoMode}
+          onExit={exitPhotoMode}
         />
       )}
 
-      {!photoConfig.active && <Countdown />}
+      {!photoConfig.active && !paused && <Countdown />}
       {!photoConfig.active && (
         <DevOverlay fps={perf.fps} drawCalls={perf.drawCalls} triangles={perf.triangles} />
       )}
@@ -521,15 +587,19 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
 
       {paused && !photoConfig.active && (
         <PauseMenu
-          onResume={() => {
-            setPaused(false);
-            controller.setPaused?.(false);
-          }}
-          onReset={() => {
-            controller.requestReset();
-            setPaused(false);
-            controller.setPaused?.(false);
-          }}
+          raceMode={raceMode}
+          isSpectating={isSpectating}
+          requireLeaveConfirm={requireLeaveConfirm}
+          phaseLabel={phaseLabel}
+          onResume={() => setMenuOpen(false)}
+          onReset={
+            isSpectating
+              ? undefined
+              : () => {
+                  controller.requestReset();
+                  setMenuOpen(false);
+                }
+          }
           onLeave={handleLeave}
         />
       )}

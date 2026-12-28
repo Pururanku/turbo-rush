@@ -190,15 +190,23 @@ export class LocalGameController implements GameController {
       })),
     });
 
-    this.lastStepPerfMs = performance.now();
+    this.startTimeMs = performance.now();
+    this.lastStepPerfMs = this.startTimeMs;
     this.captureTickStates(true);
     this.syncRenderCars(1);
     this.recordReplaySnapshot();
   }
 
   start(): void {
-    this.startTimeMs = performance.now();
-    this.lastStepPerfMs = this.startTimeMs;
+    const now = performance.now();
+    if (!this.paused) {
+      this.startTimeMs = now;
+      this.lastStepPerfMs = now;
+    } else {
+      this.startTimeMs = now;
+      this.pausedAtMs = now;
+      this.lastStepPerfMs = now;
+    }
     this.accumulatorS = 0;
     this.intervalId = window.setInterval(() => {
       if (!this.paused && performance.now() - this.lastStepPerfMs > 80) {

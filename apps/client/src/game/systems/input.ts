@@ -1,5 +1,6 @@
 import type { InputFrame } from '@turbo-rush/shared';
 
+/** Vehicle driving & in-race gameplay keys (global UI shortcuts like Escape live separately). */
 const GAME_KEY_CODES = new Set([
   'KeyW',
   'KeyS',
@@ -16,7 +17,6 @@ const GAME_KEY_CODES = new Set([
   'KeyC',
   'KeyP',
   'KeyT',
-  'Escape',
   'F3',
   'F4',
 ]);
@@ -26,7 +26,6 @@ export interface InputCallbacks {
   onCameraCycle?: () => void;
   onPhotoModeToggle?: () => void;
   onQuickChatToggle?: () => void;
-  onEscape?: () => void;
   onDevToggle?: () => void;
   onPhysicsDebugToggle?: () => void;
 }
@@ -35,6 +34,7 @@ export class KeyboardInput {
   private keys = new Set<string>();
   private steerValue = 0;
   private active = false;
+  private suppressed = false;
   private callbacks: InputCallbacks;
 
   constructor(callbacks: InputCallbacks = {}) {
@@ -47,6 +47,7 @@ export class KeyboardInput {
     window.addEventListener('keydown', this.handleKeyDown, { passive: false });
     window.addEventListener('keyup', this.handleKeyUp);
     window.addEventListener('blur', this.handleBlur);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
   detach(): void {
@@ -55,11 +56,38 @@ export class KeyboardInput {
     window.removeEventListener('keydown', this.handleKeyDown);
     window.removeEventListener('keyup', this.handleKeyUp);
     window.removeEventListener('blur', this.handleBlur);
+    document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+    this.clearHeldKeys();
+  }
+
+  /**
+   * Suppresses all vehicle movement and gameplay shortcuts while an overlay menu is open.
+   * Immediately flushes held keys & steering so live multiplayer vehicles never experience
+   * stuck acceleration, braking, handbrake, or steering inputs.
+   */
+  setSuppressed(suppressed: boolean): void {
+    this.suppressed = suppressed;
+    if (suppressed) {
+      this.clearHeldKeys();
+    }
+  }
+
+  isSuppressed(): boolean {
+    return this.suppressed;
+  }
+
+  clearHeldKeys(): void {
     this.keys.clear();
     this.steerValue = 0;
   }
 
   private handleKeyDown = (e: KeyboardEvent) => {
+    // Global interface keys (e.g., Escape) are owned by dedicated UI listeners, never here.
+    if (e.key === 'Escape' || e.code === 'Escape') return;
+
+    // When Pause/Settings menu is open, ignore vehicle controls & allow normal UI keyboard focus/sliders
+    if (this.suppressed) return;
+
     const tag = (e.target as HTMLElement | null)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
@@ -72,7 +100,6 @@ export class KeyboardInput {
       if (e.code === 'KeyC') this.callbacks.onCameraCycle?.();
       if (e.code === 'KeyP') this.callbacks.onPhotoModeToggle?.();
       if (e.code === 'KeyT') this.callbacks.onQuickChatToggle?.();
-      if (e.code === 'Escape') this.callbacks.onEscape?.();
       if (e.code === 'F3') this.callbacks.onDevToggle?.();
       if (e.code === 'F4') this.callbacks.onPhysicsDebugToggle?.();
     }
@@ -85,11 +112,28 @@ export class KeyboardInput {
   };
 
   private handleBlur = () => {
-    this.keys.clear();
-    this.steerValue = 0;
+    this.clearHeldKeys();
+  };
+
+  private handleVisibilityChange = () => {
+    if (document.hidden) {
+      this.clearHeldKeys();
+    }
   };
 
   sample(seq: number, dt: number): InputFrame {
+    if (this.suppressed) {
+      this.steerValue = 0;
+      return {
+        seq,
+        throttle: 0,
+        brake: 0,
+        steer: 0,
+        handbrake: false,
+        nitro: false,
+      };
+    }
+
     const throttle: 0 | 1 =
       this.keys.has('KeyW') || this.keys.has('ArrowUp') ? 1 : 0;
     const brake: 0 | 1 =

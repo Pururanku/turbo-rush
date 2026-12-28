@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatTimeMs } from '@turbo-rush/shared';
 import { Button } from '../components/Button';
 import { PhotoModeOverlay } from '../components/PhotoModeOverlay';
@@ -9,6 +9,7 @@ import {
 import { GameCanvas } from '../game/rendering/GameCanvas';
 import { ReplayGameController } from '../game/replay/ReplayGameController';
 import type { ReplayCameraMode } from '../game/replay/replayTypes';
+import { useGlobalEscape } from '../game/systems/useGlobalEscape';
 import { useAppStore } from '../stores/useAppStore';
 
 const REPLAY_CAMERAS: { id: ReplayCameraMode; label: string }[] = [
@@ -41,6 +42,18 @@ export function ReplayPage() {
   const [photoConfig, setPhotoConfig] = useState<PhotoModeConfig>(DEFAULT_PHOTO_MODE_CONFIG);
   const [hudSpeedKmh, setHudSpeedKmh] = useState(0);
   const [hudGear, setHudGear] = useState(1);
+  const photoActiveRef = useRef(false);
+  photoActiveRef.current = photoConfig.active;
+
+  const handleReplayEscape = useCallback(() => {
+    if (photoActiveRef.current) {
+      setPhotoConfig((prev) => ({ ...prev, active: false }));
+      return;
+    }
+    setScreen(raceResults ? 'results' : 'menu');
+  }, [raceResults, setScreen]);
+
+  useGlobalEscape(handleReplayEscape, true);
 
   useEffect(() => {
     if (!controller) return;
