@@ -1,4 +1,13 @@
-export type VehicleId = 'hachiro' | 'kage' | 'raijin';
+export type VehicleId =
+  | 'hachiro'
+  | 'kage'
+  | 'raijin'
+  | 'kitsune'
+  | 'hayate'
+  | 'shiden'
+  | 'enso';
+
+export type DrivetrainType = 'FR' | 'AWD';
 
 export interface VehicleStats {
   topSpeed: number; // 1..10 normalized display rating
@@ -7,34 +16,44 @@ export interface VehicleStats {
   boost: number;
 }
 
+export interface VehicleSoundProfile {
+  baseFreq: number; // Hz at idle
+  harmonicMult: number; // secondary harmonic ratio (rotary=2.5, boxer=1.5, inline=2.0)
+  oscType: 'sawtooth' | 'triangle' | 'square';
+  turboWhine: number; // 0..1 turbo spool presence
+  redlineRpm: number;
+}
+
+export interface VehicleInteriorStyle {
+  dashColor: string;
+  accentColor: string;
+  clusterStyle: 'analog-80s' | 'turbo-90s' | 'rally-digital' | 'gt-sport';
+  openTop?: boolean;
+}
+
 export interface VehicleDefinition {
   id: VehicleId;
   name: string;
   jpLabel: string;
   category: string;
   tagline: string;
+  drivetrain: DrivetrainType;
   maxSpeed: number; // m/s
   accel: number; // m/s^2
   steerRate: number; // base steering authority scalar
-  grip: number; // legacy/display reference cornering stiffness
+  grip: number; // display reference cornering stiffness
   nitroCapacity: number;
   mass: number;
-  /** Rotational inertia factor (higher = heavier yaw resistance, steadier high-speed cornering) */
   angularInertia: number;
-  /** Base front-axle cornering grip multiplier */
   frontGrip: number;
-  /** Base rear-axle cornering grip multiplier */
   rearGrip: number;
-  /** Maximum front wheel steering lock in radians */
   maxSteerAngle: number;
-  /** Rear traction reduction factor under throttle while turning */
   throttleOversteer: number;
-  /** Rear grip floor while handbrake is engaged */
   handbrakeRearGrip: number;
-  /** Multiplier on rear traction recovery speed */
   rearRecoveryMult: number;
-  /** Forward speed bleed multiplier while sliding sideways */
   driftDragFactor: number;
   hasPopUpLights: boolean;
+  soundProfile: VehicleSoundProfile;
+  interiorStyle: VehicleInteriorStyle;
   stats: VehicleStats;
 }

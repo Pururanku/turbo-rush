@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { BufferAttribute, BufferGeometry, DoubleSide, Euler } from 'three';
-import type { BuiltTrack, TimeOfDay } from '@turbo-rush/shared';
+import type { BuiltTrack, TimeOfDay, WeatherType } from '@turbo-rush/shared';
 import { getToonGradient3 } from '../rendering/toonMaterials';
 import {
   getAsphaltTexture,
@@ -17,9 +17,11 @@ import {
 export function TrackMesh({
   track,
   timeOfDay = 'midnight',
+  weather = 'clear',
 }: {
   track: BuiltTrack;
   timeOfDay?: TimeOfDay;
+  weather?: WeatherType;
 }) {
   const {
     roadGeo,
@@ -218,10 +220,35 @@ export function TrackMesh({
     return peaks;
   }, [timeOfDay, bounds]);
 
-  const valleyColor =
-    timeOfDay === 'overcast' ? '#24352C' : timeOfDay === 'twilight' ? '#1E2926' : '#16231F';
-  const groundColor =
-    timeOfDay === 'overcast' ? '#1F2D27' : timeOfDay === 'twilight' ? '#171C24' : '#101820';
+  const isWet = weather === 'light-rain' || weather === 'heavy-rain';
+  const isSnow = weather === 'snow';
+  const roadRoughness =
+    weather === 'heavy-rain' ? 0.24 : weather === 'light-rain' ? 0.38 : isSnow ? 0.68 : 0.82;
+  const roadMetalness =
+    weather === 'heavy-rain' ? 0.42 : weather === 'light-rain' ? 0.28 : isSnow ? 0.14 : 0.08;
+  const roadTint =
+    weather === 'heavy-rain'
+      ? '#AEBCD2'
+      : weather === 'light-rain'
+        ? '#C5D0E0'
+        : isSnow
+          ? '#DCE5F2'
+          : '#FFFFFF';
+
+  const valleyColor = isSnow
+    ? '#42525E'
+    : timeOfDay === 'overcast'
+      ? '#24352C'
+      : timeOfDay === 'twilight'
+        ? '#1E2926'
+        : '#16231F';
+  const groundColor = isSnow
+    ? '#2C3844'
+    : timeOfDay === 'overcast'
+      ? '#1F2D27'
+      : timeOfDay === 'twilight'
+        ? '#171C24'
+        : '#101820';
 
   return (
     <group>
@@ -239,8 +266,9 @@ export function TrackMesh({
       <mesh geometry={roadGeo} receiveShadow>
         <meshStandardMaterial
           map={asphalt}
-          roughness={0.82}
-          metalness={0.08}
+          color={roadTint}
+          roughness={roadRoughness}
+          metalness={roadMetalness}
         />
       </mesh>
 
@@ -248,7 +276,15 @@ export function TrackMesh({
       <mesh geometry={cliffGeo} receiveShadow>
         <meshToonMaterial
           map={wallTex}
-          color={timeOfDay === 'overcast' ? '#6D7770' : '#4C5852'}
+          color={
+            isSnow
+              ? '#8596A8'
+              : isWet
+                ? '#3C4748'
+                : timeOfDay === 'overcast'
+                  ? '#6D7770'
+                  : '#4C5852'
+          }
           gradientMap={gradient3}
           side={DoubleSide}
         />

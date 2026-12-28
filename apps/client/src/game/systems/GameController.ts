@@ -1,12 +1,17 @@
 import type {
   BuiltTrack,
   CarState,
+  HeadlightTint,
   RaceResults,
   RacerProgress,
+  SpoilerStyle,
   VehicleId,
   VinylStyle,
+  WeatherType,
+  WheelStyle,
 } from '@turbo-rush/shared';
 import type { RaceHudState } from '../../stores/useRaceStore';
+import type { RecordedReplay } from '../replay/replayTypes';
 
 export interface RenderCarState {
   id: string;
@@ -14,6 +19,9 @@ export interface RenderCarState {
   vehicleId: VehicleId;
   color: string;
   vinyl: VinylStyle;
+  wheelStyle: WheelStyle;
+  spoilerStyle: SpoilerStyle;
+  headlightTint: HeadlightTint;
   isLocal: boolean;
   state: CarState;
   progress: RacerProgress;
@@ -27,12 +35,17 @@ export interface GameController {
   readonly track: BuiltTrack;
   readonly localPlayerId: string;
   readonly laps: number;
+  readonly weather: WeatherType;
+  readonly isSpectating?: boolean;
   start(): void;
   dispose(): void;
   updateRender(dt: number): void;
   getRenderCars(): readonly RenderCarState[];
   getLocalRenderCar(): RenderCarState | undefined;
-  getHudState(): Partial<RaceHudState>;
+  getHudState(targetCarId?: string): Partial<RaceHudState>;
   getResults(): RaceResults | null;
   requestReset(): void;
+  setPaused?(paused: boolean): void;
+  getCountdownProgress?(): number | null;
+  getReplay?(): RecordedReplay | null;
 }

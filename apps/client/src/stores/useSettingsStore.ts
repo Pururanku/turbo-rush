@@ -1,8 +1,8 @@
 import { create } from 'zustand';
-import type { HandlingMode, TimeOfDay } from '@turbo-rush/shared';
+import type { HandlingMode, TimeOfDay, WeatherType } from '@turbo-rush/shared';
 
 export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra';
-export type CameraMode = 'chase' | 'hood' | 'cinematic';
+export type CameraMode = 'chase' | 'cockpit' | 'hood' | 'cinematic';
 
 export interface GraphicsOptions {
   graphicsPreset: GraphicsPreset;
@@ -13,6 +13,7 @@ export interface GraphicsOptions {
   particlesEnabled: boolean;
   postProcessingEnabled: boolean;
   speedLinesEnabled: boolean;
+  mirrorsEnabled: boolean;
   vegetationDensity: number; // 0.5..1.25
   chaseDistance: number; // 0.8..1.35
   chaseHeight: number; // 0.8..1.35
@@ -24,13 +25,17 @@ export interface GraphicsOptions {
 interface PersistedSettings extends GraphicsOptions {
   reducedMotion: boolean;
   timeOfDay: TimeOfDay;
+  weather: WeatherType;
   handlingMode: HandlingMode;
+  skipRaceIntro: boolean;
   musicEnabled: boolean;
   engineEnabled: boolean;
   sfxEnabled: boolean;
+  ambientEnabled: boolean;
   musicVolume: number;
   engineVolume: number;
   sfxVolume: number;
+  ambientVolume: number;
   showDevOverlay: boolean;
   showPhysicsDebug: boolean;
 }
@@ -52,6 +57,7 @@ export const PRESET_CONFIGS: Record<
     particlesEnabled: false,
     postProcessingEnabled: false,
     speedLinesEnabled: false,
+    mirrorsEnabled: false,
     vegetationDensity: 0.5,
   },
   medium: {
@@ -62,6 +68,7 @@ export const PRESET_CONFIGS: Record<
     particlesEnabled: true,
     postProcessingEnabled: true,
     speedLinesEnabled: true,
+    mirrorsEnabled: true,
     vegetationDensity: 0.85,
   },
   high: {
@@ -72,6 +79,7 @@ export const PRESET_CONFIGS: Record<
     particlesEnabled: true,
     postProcessingEnabled: true,
     speedLinesEnabled: true,
+    mirrorsEnabled: true,
     vegetationDensity: 1.0,
   },
   ultra: {
@@ -82,6 +90,7 @@ export const PRESET_CONFIGS: Record<
     particlesEnabled: true,
     postProcessingEnabled: true,
     speedLinesEnabled: true,
+    mirrorsEnabled: true,
     vegetationDensity: 1.25,
   },
 };
@@ -96,13 +105,17 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   cameraShakeEnabled: false,
   reducedMotion: false,
   timeOfDay: 'midnight',
+  weather: 'clear',
   handlingMode: 'balanced',
+  skipRaceIntro: false,
   musicEnabled: true,
   engineEnabled: true,
   sfxEnabled: true,
+  ambientEnabled: true,
   musicVolume: 0.25,
   engineVolume: 0.35,
   sfxVolume: 0.5,
+  ambientVolume: 0.35,
   showDevOverlay: false,
   showPhysicsDebug: false,
 };
@@ -142,7 +155,7 @@ interface SettingsStore extends PersistedSettings {
 }
 
 const initial = loadSettings();
-const CAMERA_ORDER: CameraMode[] = ['chase', 'hood', 'cinematic'];
+const CAMERA_ORDER: CameraMode[] = ['chase', 'cockpit', 'hood', 'cinematic'];
 
 function extractPersisted(s: SettingsStore): PersistedSettings {
   return {
@@ -154,6 +167,7 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     particlesEnabled: s.particlesEnabled,
     postProcessingEnabled: s.postProcessingEnabled,
     speedLinesEnabled: s.speedLinesEnabled,
+    mirrorsEnabled: s.mirrorsEnabled,
     vegetationDensity: s.vegetationDensity,
     chaseDistance: s.chaseDistance,
     chaseHeight: s.chaseHeight,
@@ -162,13 +176,17 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     cameraShakeEnabled: s.cameraShakeEnabled,
     reducedMotion: s.reducedMotion,
     timeOfDay: s.timeOfDay,
+    weather: s.weather,
     handlingMode: s.handlingMode,
+    skipRaceIntro: s.skipRaceIntro,
     musicEnabled: s.musicEnabled,
     engineEnabled: s.engineEnabled,
     sfxEnabled: s.sfxEnabled,
+    ambientEnabled: s.ambientEnabled,
     musicVolume: s.musicVolume,
     engineVolume: s.engineVolume,
     sfxVolume: s.sfxVolume,
+    ambientVolume: s.ambientVolume,
     showDevOverlay: s.showDevOverlay,
     showPhysicsDebug: s.showPhysicsDebug,
   };

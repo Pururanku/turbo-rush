@@ -53,6 +53,9 @@ export interface RaceHudState {
   drifting: boolean;
   braking: boolean;
   boosting: boolean;
+  slipstream: number; // 0..1 active slipstream drafting
+  inGutter: boolean;
+  gutterFactor: number;
   wrongWay: boolean;
   finished: boolean;
   countdownLabel: string | null;
@@ -110,6 +113,9 @@ const INITIAL_HUD: RaceHudState = {
   drifting: false,
   braking: false,
   boosting: false,
+  slipstream: 0,
+  inGutter: false,
+  gutterFactor: 0,
   wrongWay: false,
   finished: false,
   countdownLabel: null,

@@ -12,6 +12,8 @@ export function Speedometer() {
   const gear = useRaceStore((s) => s.gear);
   const boosting = useRaceStore((s) => s.boosting);
   const drifting = useRaceStore((s) => s.drifting);
+  const slipstream = useRaceStore((s) => s.slipstream);
+  const inGutter = useRaceStore((s) => s.inGutter);
 
   const maxRpm = 8500;
   const clampedRpm = Math.max(800, Math.min(maxRpm, rpm));
@@ -83,7 +85,23 @@ export function Speedometer() {
         >
           {String(speedKmh).padStart(3, '0')}
         </div>
-        <div className="mt-1 flex items-center justify-end gap-2 text-[10px] font-bold uppercase tracking-widest text-[#F4F0E8]/65">
+        <div className="mt-1 flex flex-wrap items-center justify-end gap-1.5 text-[10px] font-bold uppercase tracking-widest text-[#F4F0E8]/65">
+          {slipstream > 0.18 && (
+            <span
+              className="rounded-sm bg-sky-500/90 px-1.5 py-0.5 text-[#0F1115]"
+              data-testid="hud-slipstream-badge"
+            >
+              DRAFT {Math.round(slipstream * 100)}%
+            </span>
+          )}
+          {inGutter && (
+            <span
+              className="rounded-sm bg-[#E9AA54] px-1.5 py-0.5 text-[#15171B]"
+              data-testid="hud-gutter-badge"
+            >
+              GUTTER
+            </span>
+          )}
           {drifting && <span className="rounded-sm bg-[#D92C32] px-1.5 py-0.5 text-[#F4F0E8]">DRIFT</span>}
           {boosting && <span className="rounded-sm bg-[#E9AA54] px-1.5 py-0.5 text-[#15171B]">TURBO</span>}
           <span>KM/H</span>

@@ -1,5 +1,8 @@
 import type { Server, Socket } from 'socket.io';
 import {
+  QUICK_CHAT_MESSAGES,
+  VOTE_DURATION_MS,
+  generateId,
   generatePlayerToken,
   isInputFrame,
   isPlainObject,
@@ -11,16 +14,18 @@ import {
 } from '@turbo-rush/shared';
 import { RaceSession, type RaceSessionHooks } from '../game/RaceSession';
 import type { RoomManager } from '../rooms/RoomManager';
-import type { Clock } from '../services/clock';
+import type { Clock, ClockTimer } from '../services/clock';
 import { logger } from '../services/logger';
 import { SocketRateLimiter } from '../services/rateLimiter';
 import {
   ackErr,
   ackOk,
+  parseChatSend,
   parsePlayerUpdate,
   parseReady,
+  parseRoomCreate,
   parseRoomJoin,
-  parseProfile,
+  parseVoteCast,
 } from '../validation/payloads';
 
 type IO = Server<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketAuth>;
@@ -31,7 +36,10 @@ export interface HandlerContext {
   roomManager: RoomManager;
   sessions: Map<string, RaceSession>;
   clock: Clock;
+  voteTimers?: Map<string, ClockTimer>;
 }
+
+const CHAT_TEXT_MAP = new Map<string, string>(QUICK_CHAT_MESSAGES.map((m) => [m.id, m.text]));
 
 export function createSessionHooks(ctx: HandlerContext): RaceSessionHooks {
   return {
@@ -71,16 +79,27 @@ export function createSessionHooks(ctx: HandlerContext): RaceSessionHooks {
 }
 
 export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): void {
+  const voteTimers = (ctx.voteTimers ??= new Map<string, ClockTimer>());
   const limiter = new SocketRateLimiter(ctx.clock.now());
   const rawAuthToken = socket.handshake.auth?.playerToken;
   const playerToken = isPlayerToken(rawAuthToken) ? rawAuthToken : generatePlayerToken();
   const hooks = createSessionHooks(ctx);
 
-  const safeAck = <T>(ack: unknown): ((res: ReturnType<typeof ackErr<T>> | ReturnType<typeof ackOk<T>>) => void) | null => {
+  const safeAck = <T>(
+    ack: unknown,
+  ): ((res: ReturnType<typeof ackErr<T>> | ReturnType<typeof ackOk<T>>) => void) | null => {
     if (typeof ack === 'function') {
       return ack as (res: ReturnType<typeof ackErr<T>> | ReturnType<typeof ackOk<T>>) => void;
     }
     return null;
+  };
+
+  const clearVoteTimer = (roomCode: string) => {
+    const t = voteTimers.get(roomCode);
+    if (t) {
+      t.cancel();
+      voteTimers.delete(roomCode);
+    }
   };
 
   socket.on('net:ping', (payload, rawAck) => {
@@ -90,13 +109,30 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
         ack?.(ackErr('RATE_LIMITED', 'Too many ping requests'));
         return;
       }
-      if (!isPlainObject(payload) || typeof payload.clientTime !== 'number' || !Number.isFinite(payload.clientTime)) {
+      if (
+        !isPlainObject(payload) ||
+        typeof payload.clientTime !== 'number' ||
+        !Number.isFinite(payload.clientTime)
+      ) {
         ack?.(ackErr('INVALID_PAYLOAD', 'Invalid ping payload'));
         return;
       }
       ack?.(ackOk({ clientTime: payload.clientTime, serverTime: ctx.clock.now() }));
     } catch (err) {
       logger.error('net:ping handler error', err);
+    }
+  });
+
+  socket.on('room:list', (rawAck) => {
+    try {
+      const ack = safeAck(rawAck);
+      if (!limiter.allowRoom(ctx.clock.now())) {
+        ack?.(ackErr('RATE_LIMITED', 'Too many room requests'));
+        return;
+      }
+      ack?.(ackOk(ctx.roomManager.listPublicRooms()));
+    } catch (err) {
+      logger.error('room:list error', err);
     }
   });
 
@@ -107,20 +143,27 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
         ack?.(ackErr('RATE_LIMITED', 'Too many room requests'));
         return;
       }
-      const parsed = parseProfile(payload);
+      const parsed = parseRoomCreate(payload);
       if (!parsed.ok) {
         ack?.(ackErr(parsed.code, parsed.message));
         return;
       }
 
-      // Leave previous room cleanly if any
       const prev = ctx.roomManager.leaveSocket(socket.id);
       if (prev) {
         socket.leave(prev.room.code);
         if (prev.deleted) {
+          clearVoteTimer(prev.room.code);
           ctx.sessions.get(prev.room.code)?.dispose();
           ctx.sessions.delete(prev.room.code);
         } else {
+          if (prev.newHostId && prev.newHostNickname) {
+            ctx.io.to(prev.room.code).emit('room:host-migrated', {
+              newHostId: prev.newHostId,
+              newHostNickname: prev.newHostNickname,
+              reason: 'leave',
+            });
+          }
           ctx.io.to(prev.room.code).emit('room:update', prev.room.toState());
         }
       }
@@ -128,10 +171,11 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       const { room, player } = ctx.roomManager.createRoom({
         socketId: socket.id,
         playerToken,
+        nowMs: ctx.clock.now(),
         ...parsed.data,
       });
       socket.join(room.code);
-      ack?.(ackOk({ room: room.toState(), playerId: player.id }));
+      ack?.(ackOk({ room: room.toState(), playerId: player.id, role: player.role }));
       ctx.io.to(room.code).emit('room:update', room.toState());
     } catch (err) {
       logger.error('room:create error', err);
@@ -154,10 +198,15 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       const joined = ctx.roomManager.joinRoom(parsed.data.code, {
         socketId: socket.id,
         playerToken,
+        nowMs: ctx.clock.now(),
         nickname: parsed.data.nickname,
         vehicleId: parsed.data.vehicleId,
         color: parsed.data.color,
         vinyl: parsed.data.vinyl,
+        wheelStyle: parsed.data.wheelStyle,
+        spoilerStyle: parsed.data.spoilerStyle,
+        headlightTint: parsed.data.headlightTint,
+        asSpectator: parsed.data.asSpectator,
       });
       if (!joined.ok) {
         ack?.(ackErr(joined.code, joined.message));
@@ -165,20 +214,40 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       }
 
       socket.join(joined.room.code);
-      ack?.(ackOk({ room: joined.room.toState(), playerId: joined.player.id }));
+      ack?.(
+        ackOk({
+          room: joined.room.toState(),
+          playerId: joined.player.id,
+          role: joined.player.role,
+          reconnected: joined.reconnected,
+        }),
+      );
       ctx.io.to(joined.room.code).emit('room:update', joined.room.toState());
 
-      if (joined.reconnected) {
-        const session = ctx.sessions.get(joined.room.code);
-        if (session) {
-          const info = session.handlePlayerReconnect(joined.player.id);
-          socket.emit('race:load', info.loadPayload);
-          if (info.phase === 'countdown') {
-            socket.emit('race:countdown', { startAt: info.startAt, durationMs: Math.max(0, info.startAt - ctx.clock.now()) });
-          } else if (info.phase === 'racing' || info.phase === 'finishing') {
-            socket.emit('race:start', { startAt: info.startAt });
-          }
+      const session = ctx.sessions.get(joined.room.code);
+      if (joined.reconnected && joined.player.role === 'racer' && session) {
+        const info = session.handlePlayerReconnect(joined.player.id);
+        socket.emit('race:load', info.loadPayload);
+        if (info.phase === 'countdown') {
+          socket.emit('race:countdown', {
+            startAt: info.startAt,
+            durationMs: Math.max(0, info.startAt - ctx.clock.now()),
+          });
+        } else if (info.phase === 'racing' || info.phase === 'finishing') {
+          socket.emit('race:start', { startAt: info.startAt });
         }
+      } else if (joined.player.role === 'spectator' && session && joined.room.isRacePhase()) {
+        const sync = session.getSpectatorSyncPayload();
+        socket.emit('race:load', sync.loadPayload);
+        if (sync.phase === 'countdown') {
+          socket.emit('race:countdown', {
+            startAt: sync.startAt,
+            durationMs: Math.max(0, sync.startAt - ctx.clock.now()),
+          });
+        } else if (sync.phase === 'racing' || sync.phase === 'finishing') {
+          socket.emit('race:start', { startAt: sync.startAt });
+        }
+        socket.emit('race:snapshot', sync.snapshot);
       }
     } catch (err) {
       logger.error('room:join error', err);
@@ -193,6 +262,7 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
         socket.leave(res.room.code);
         const session = ctx.sessions.get(res.room.code);
         if (res.deleted) {
+          clearVoteTimer(res.room.code);
           session?.dispose();
           ctx.sessions.delete(res.room.code);
         } else {
@@ -202,6 +272,13 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
               playerId: res.player.id,
               nickname: res.player.nickname,
               inRace: true,
+            });
+          }
+          if (res.newHostId && res.newHostNickname) {
+            ctx.io.to(res.room.code).emit('room:host-migrated', {
+              newHostId: res.newHostId,
+              newHostNickname: res.newHostNickname,
+              reason: 'leave',
             });
           }
           ctx.io.to(res.room.code).emit('room:update', res.room.toState());
@@ -249,6 +326,10 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
         ack?.(ackErr('NOT_IN_ROOM', 'Not in a room'));
         return;
       }
+      if (found.player.role !== 'racer') {
+        ack?.(ackErr('FORBIDDEN_ROLE', 'Spectators cannot customize an active race vehicle'));
+        return;
+      }
       if (!found.room.isLobbyPhase()) {
         ack?.(ackErr('INVALID_PHASE', 'Cannot change vehicle during a race'));
         return;
@@ -261,6 +342,9 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       found.player.vehicleId = parsed.data.vehicleId;
       found.player.color = parsed.data.color;
       found.player.vinyl = parsed.data.vinyl;
+      found.player.wheelStyle = parsed.data.wheelStyle;
+      found.player.spoilerStyle = parsed.data.spoilerStyle;
+      found.player.headlightTint = parsed.data.headlightTint;
       ack?.(ackOk(found.room.toState()));
       ctx.io.to(found.room.code).emit('room:update', found.room.toState());
     } catch (err) {
@@ -278,6 +362,10 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       const found = ctx.roomManager.getRoomOfSocket(socket.id);
       if (!found) {
         ack?.(ackErr('NOT_IN_ROOM', 'Not in a room'));
+        return;
+      }
+      if (found.player.role !== 'racer') {
+        ack?.(ackErr('FORBIDDEN_ROLE', 'Spectators do not ready up as active racers'));
         return;
       }
       if (!found.room.isLobbyPhase()) {
@@ -298,6 +386,122 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
     }
   });
 
+  socket.on('chat:send', (payload, rawAck) => {
+    try {
+      const ack = safeAck(rawAck);
+      if (!limiter.allowChat(ctx.clock.now())) {
+        ack?.(ackErr('RATE_LIMITED', 'Slow down quick chat messages'));
+        return;
+      }
+      const found = ctx.roomManager.getRoomOfSocket(socket.id);
+      if (!found) {
+        ack?.(ackErr('NOT_IN_ROOM', 'Not in a room'));
+        return;
+      }
+      const parsed = parseChatSend(payload);
+      if (!parsed.ok) {
+        ack?.(ackErr(parsed.code, parsed.message));
+        return;
+      }
+      const text = CHAT_TEXT_MAP.get(parsed.messageId);
+      if (!text) {
+        ack?.(ackErr('INVALID_PAYLOAD', 'Unknown quick chat message'));
+        return;
+      }
+      ctx.io.to(found.room.code).emit('chat:message', {
+        id: generateId('msg'),
+        senderId: found.player.id,
+        senderNickname: found.player.nickname,
+        senderRole: found.player.role,
+        messageId: parsed.messageId,
+        text,
+        timestamp: ctx.clock.now(),
+      });
+      ack?.(ackOk({ sent: true as const }));
+    } catch (err) {
+      logger.error('chat:send error', err);
+    }
+  });
+
+  socket.on('vote:start', (rawAck) => {
+    try {
+      const ack = safeAck(rawAck);
+      const found = ctx.roomManager.getRoomOfSocket(socket.id);
+      if (!found) {
+        ack?.(ackErr('NOT_IN_ROOM', 'Not in a room'));
+        return;
+      }
+      if (found.player.role !== 'racer' || found.room.hostId !== found.player.id) {
+        ack?.(ackErr('NOT_HOST', 'Only the host can start a course vote'));
+        return;
+      }
+      if (!found.room.settings.votingEnabled) {
+        ack?.(ackErr('INVALID_PHASE', 'Voting is disabled in room settings'));
+        return;
+      }
+      if (!found.room.isLobbyPhase() && found.room.phase !== 'results') {
+        ack?.(ackErr('INVALID_PHASE', 'Voting is only allowed in lobby or post-race'));
+        return;
+      }
+      clearVoteTimer(found.room.code);
+      const vote = found.room.startVote(ctx.clock.now());
+      const timer = ctx.clock.setTimeout(() => {
+        voteTimers.delete(found.room.code);
+        const r = ctx.roomManager.getRoom(found.room.code);
+        if (!r || !r.vote?.active) return;
+        const done = r.finalizeVote();
+        ctx.io.to(r.code).emit('vote:update', done);
+        ctx.io.to(r.code).emit('room:update', r.toState());
+      }, VOTE_DURATION_MS);
+      voteTimers.set(found.room.code, timer);
+
+      ack?.(ackOk(vote));
+      ctx.io.to(found.room.code).emit('vote:update', vote);
+      ctx.io.to(found.room.code).emit('room:update', found.room.toState());
+    } catch (err) {
+      logger.error('vote:start error', err);
+    }
+  });
+
+  socket.on('vote:cast', (payload, rawAck) => {
+    try {
+      const ack = safeAck(rawAck);
+      if (!limiter.allowRoom(ctx.clock.now())) {
+        ack?.(ackErr('RATE_LIMITED', 'Too many requests'));
+        return;
+      }
+      const found = ctx.roomManager.getRoomOfSocket(socket.id);
+      if (!found) {
+        ack?.(ackErr('NOT_IN_ROOM', 'Not in a room'));
+        return;
+      }
+      if (found.player.role !== 'racer') {
+        ack?.(ackErr('FORBIDDEN_ROLE', 'Spectators cannot vote on competitive settings'));
+        return;
+      }
+      const parsed = parseVoteCast(payload);
+      if (!parsed.ok) {
+        ack?.(ackErr(parsed.code, parsed.message));
+        return;
+      }
+      const res = found.room.castVote(found.player.id, parsed.optionId);
+      if (!res.ok) {
+        ack?.(ackErr(res.code, res.message));
+        return;
+      }
+      let voteOut = res.vote;
+      if (res.allVoted) {
+        clearVoteTimer(found.room.code);
+        voteOut = found.room.finalizeVote() ?? res.vote;
+      }
+      ack?.(ackOk(voteOut));
+      ctx.io.to(found.room.code).emit('vote:update', voteOut);
+      ctx.io.to(found.room.code).emit('room:update', found.room.toState());
+    } catch (err) {
+      logger.error('vote:cast error', err);
+    }
+  });
+
   socket.on('race:start', (rawAck) => {
     try {
       const ack = safeAck(rawAck);
@@ -306,7 +510,7 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
         ack?.(ackErr('NOT_IN_ROOM', 'Not in a room'));
         return;
       }
-      if (found.room.hostId !== found.player.id) {
+      if (found.player.role !== 'racer' || found.room.hostId !== found.player.id) {
         ack?.(ackErr('NOT_HOST', 'Only the host can start the race'));
         return;
       }
@@ -314,6 +518,10 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       if (!can.ok) {
         ack?.(ackErr(can.code, can.message));
         return;
+      }
+      clearVoteTimer(found.room.code);
+      if (found.room.vote?.active) {
+        found.room.finalizeVote();
       }
       const prevSession = ctx.sessions.get(found.room.code);
       prevSession?.dispose();
@@ -330,7 +538,7 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
   socket.on('race:loaded', () => {
     try {
       const found = ctx.roomManager.getRoomOfSocket(socket.id);
-      if (!found) return;
+      if (!found || found.player.role !== 'racer') return;
       ctx.sessions.get(found.room.code)?.markLoaded(found.player.id);
     } catch (err) {
       logger.error('race:loaded error', err);
@@ -352,7 +560,8 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       }
       if (!isInputFrame(frame)) return;
       const found = ctx.roomManager.getRoomOfSocket(socket.id);
-      if (!found) return;
+      // Strictly reject spectator input injection
+      if (!found || found.player.role !== 'racer') return;
       ctx.sessions.get(found.room.code)?.queueInput(found.player.id, frame);
     } catch (err) {
       logger.error('player:input error', err);
@@ -365,6 +574,10 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       const found = ctx.roomManager.getRoomOfSocket(socket.id);
       if (!found) {
         ack?.(ackErr('NOT_IN_ROOM', 'Not in a room'));
+        return;
+      }
+      if (found.player.role !== 'racer') {
+        ack?.(ackErr('FORBIDDEN_ROLE', 'Spectators cannot reset vehicles'));
         return;
       }
       const session = ctx.sessions.get(found.room.code);
@@ -389,6 +602,10 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       const found = ctx.roomManager.getRoomOfSocket(socket.id);
       if (!found) {
         ack?.(ackErr('NOT_IN_ROOM', 'Not in a room'));
+        return;
+      }
+      if (found.player.role !== 'racer') {
+        ack?.(ackErr('FORBIDDEN_ROLE', 'Spectators cannot trigger rematch'));
         return;
       }
       if (found.room.phase === 'results') {
@@ -441,11 +658,19 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       if (!res) return;
       const session = ctx.sessions.get(res.room.code);
       if (res.deleted) {
+        clearVoteTimer(res.room.code);
         session?.dispose();
         ctx.sessions.delete(res.room.code);
       } else {
         if (res.wasInRace) {
           session?.handlePlayerDisconnect(res.player.id);
+        }
+        if (res.newHostId && res.newHostNickname) {
+          ctx.io.to(res.room.code).emit('room:host-migrated', {
+            newHostId: res.newHostId,
+            newHostNickname: res.newHostNickname,
+            reason: 'disconnect',
+          });
         }
         ctx.io.to(res.room.code).emit('player:disconnect', {
           playerId: res.player.id,

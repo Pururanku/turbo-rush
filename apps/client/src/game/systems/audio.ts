@@ -1,22 +1,36 @@
+import { getVehicleDef, type VehicleId, type WeatherType } from '@turbo-rush/shared';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 
 /**
  * Original procedural Web Audio sound engine:
- * - RPM-linked engine synthesizer with gear-shift pitch response
- * - Filtered white-noise tire screech during touge drifts
- * - Turbo spool / blow-off whoosh SFX
+ * - Vehicle-specific twin-oscillator engine synth (inline-4, rotary, boxer AWD, twin-turbo GT)
+ * - Turbo spool whine & gear-upshift blow-off chirp
+ * - Filtered noise tire screech during touge drifts
+ * - Distinct roadside gutter-channel tire rumble feedback
+ * - Weather rainfall & high-speed wind ambience layer
+ * - Distance-attenuated nearby rival engine presence
  * - Original 148 BPM procedural Eurobeat-inspired synth bass & arpeggio
  */
 class SoundEngine {
   private ctx: AudioContext | null = null;
   private engineOsc1: OscillatorNode | null = null;
   private engineOsc2: OscillatorNode | null = null;
+  private turboOsc: OscillatorNode | null = null;
   private engineGain: GainNode | null = null;
+  private turboGain: GainNode | null = null;
   private driftGain: GainNode | null = null;
   private driftNoise: AudioBufferSourceNode | null = null;
+  private gutterGain: GainNode | null = null;
+  private gutterOsc: OscillatorNode | null = null;
+  private ambientGain: GainNode | null = null;
+  private ambientFilter: BiquadFilterNode | null = null;
+  private ambientNoise: AudioBufferSourceNode | null = null;
+  private rivalOsc: OscillatorNode | null = null;
+  private rivalGain: GainNode | null = null;
   private musicTimer: number | null = null;
   private musicStep = 0;
   private lastGear = 1;
+  private activeVehicleId: VehicleId = 'hachiro';
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null;
@@ -37,27 +51,30 @@ class SoundEngine {
     this.ensureContext();
   }
 
-  startEngine(): void {
+  startEngine(vehicleId: VehicleId = 'hachiro'): void {
+    this.activeVehicleId = vehicleId;
     const s = useSettingsStore.getState();
-    if (!s.engineEnabled && !s.sfxEnabled) return;
+    if (!s.engineEnabled && !s.sfxEnabled && !s.ambientEnabled) return;
     const ctx = this.ensureContext();
     if (!ctx || this.engineOsc1) return;
 
-    // Engine twin oscillators
+    const prof = getVehicleDef(vehicleId).soundProfile;
+
+    // Primary vehicle-specific twin oscillators
     const gain = ctx.createGain();
     gain.gain.value = 0;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = 520;
+    filter.frequency.value = vehicleId === 'kitsune' ? 920 : 560;
 
     const osc1 = ctx.createOscillator();
-    osc1.type = 'sawtooth';
-    osc1.frequency.value = 62;
+    osc1.type = prof.oscType;
+    osc1.frequency.value = prof.baseFreq;
 
     const osc2 = ctx.createOscillator();
     osc2.type = 'triangle';
-    osc2.frequency.value = 124;
+    osc2.frequency.value = prof.baseFreq * prof.harmonicMult;
 
     osc1.connect(filter);
     osc2.connect(filter);
@@ -70,32 +87,87 @@ class SoundEngine {
     this.engineOsc2 = osc2;
     this.engineGain = gain;
 
-    // Tire screech filtered noise loop
+    // Turbo spool harmonic whine
+    const tOsc = ctx.createOscillator();
+    tOsc.type = 'sine';
+    tOsc.frequency.value = 650;
+    const tGain = ctx.createGain();
+    tGain.gain.value = 0;
+    tOsc.connect(tGain);
+    tGain.connect(ctx.destination);
+    tOsc.start();
+    this.turboOsc = tOsc;
+    this.turboGain = tGain;
+
+    // Distance-attenuated nearby rival car engine layer
+    const rOsc = ctx.createOscillator();
+    rOsc.type = 'sawtooth';
+    rOsc.frequency.value = 78;
+    const rFilter = ctx.createBiquadFilter();
+    rFilter.type = 'lowpass';
+    rFilter.frequency.value = 340;
+    const rGain = ctx.createGain();
+    rGain.gain.value = 0;
+    rOsc.connect(rFilter);
+    rFilter.connect(rGain);
+    rGain.connect(ctx.destination);
+    rOsc.start();
+    this.rivalOsc = rOsc;
+    this.rivalGain = rGain;
+
+    // Shared white-noise buffer for tire screech & weather/wind ambience
     const bufLen = ctx.sampleRate * 1;
     const noiseBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
     const data = noiseBuf.getChannelData(0);
     for (let i = 0; i < bufLen; i++) {
       data[i] = Math.random() * 2 - 1;
     }
+
+    // Tire screech bandpass noise
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuf;
     noise.loop = true;
-
     const bp = ctx.createBiquadFilter();
     bp.type = 'bandpass';
     bp.frequency.value = 1450;
     bp.Q.value = 5.5;
-
     const dGain = ctx.createGain();
     dGain.gain.value = 0;
-
     noise.connect(bp);
     bp.connect(dGain);
     dGain.connect(ctx.destination);
     noise.start();
-
     this.driftNoise = noise;
     this.driftGain = dGain;
+
+    // Gutter concrete-channel rumble oscillator
+    const gOsc = ctx.createOscillator();
+    gOsc.type = 'triangle';
+    gOsc.frequency.value = 92;
+    const gGain = ctx.createGain();
+    gGain.gain.value = 0;
+    gOsc.connect(gGain);
+    gGain.connect(ctx.destination);
+    gOsc.start();
+    this.gutterOsc = gOsc;
+    this.gutterGain = gGain;
+
+    // Wind & weather rain ambience layer
+    const ambNoise = ctx.createBufferSource();
+    ambNoise.buffer = noiseBuf;
+    ambNoise.loop = true;
+    const ambFilter = ctx.createBiquadFilter();
+    ambFilter.type = 'lowpass';
+    ambFilter.frequency.value = 850;
+    const ambGain = ctx.createGain();
+    ambGain.gain.value = 0;
+    ambNoise.connect(ambFilter);
+    ambFilter.connect(ambGain);
+    ambGain.connect(ctx.destination);
+    ambNoise.start();
+    this.ambientNoise = ambNoise;
+    this.ambientFilter = ambFilter;
+    this.ambientGain = ambGain;
   }
 
   updateEngine(
@@ -105,18 +177,23 @@ class SoundEngine {
     gear = 1,
     drifting = false,
     driftFactor = 0,
+    inGutter = false,
+    weather: WeatherType = 'clear',
+    nearestRivalDistM = 999,
   ): void {
     const s = useSettingsStore.getState();
     if (!this.ctx) return;
+
+    const prof = getVehicleDef(this.activeVehicleId).soundProfile;
+    const rpmNorm = Math.max(0, Math.min(1.25, (rpm - 1000) / Math.max(4000, prof.redlineRpm - 1000)));
 
     if (this.engineGain && this.engineOsc1 && this.engineOsc2) {
       if (!s.engineEnabled) {
         this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
       } else {
-        const rpmNorm = Math.max(0, Math.min(1.2, (rpm - 1000) / 7200));
-        const freq = 48 + rpmNorm * 165 + (boosting ? 28 : 0);
+        const freq = prof.baseFreq + rpmNorm * 175 + (boosting ? 28 : 0);
         this.engineOsc1.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.045);
-        this.engineOsc2.frequency.setTargetAtTime(freq * 1.98, this.ctx.currentTime, 0.045);
+        this.engineOsc2.frequency.setTargetAtTime(freq * prof.harmonicMult, this.ctx.currentTime, 0.045);
         this.engineGain.gain.setTargetAtTime(
           s.engineVolume * (0.045 + Math.min(1, speedMs / 50) * 0.085),
           this.ctx.currentTime,
@@ -125,9 +202,18 @@ class SoundEngine {
       }
     }
 
+    if (this.turboOsc && this.turboGain) {
+      const turboVol =
+        s.engineEnabled && prof.turboWhine > 0.15
+          ? s.engineVolume * 0.03 * prof.turboWhine * (boosting ? 1.5 : rpmNorm)
+          : 0;
+      this.turboOsc.frequency.setTargetAtTime(620 + rpmNorm * 1350 + (boosting ? 350 : 0), this.ctx.currentTime, 0.06);
+      this.turboGain.gain.setTargetAtTime(turboVol, this.ctx.currentTime, 0.07);
+    }
+
     if (gear > this.lastGear && speedMs > 8) {
-      // Subtle gear upshift turbo flutter chirp
-      this.playTone(920, 0.06, 'sine', 0.08);
+      // Gear upshift turbo flutter chirp
+      this.playTone(prof.turboWhine > 0.5 ? 1050 : 840, 0.06, 'sine', 0.075);
     }
     this.lastGear = gear;
 
@@ -137,21 +223,69 @@ class SoundEngine {
         s.sfxEnabled && drifting && speedMs > 9 ? s.sfxVolume * 0.16 * intensity : 0;
       this.driftGain.gain.setTargetAtTime(targetDriftVol, this.ctx.currentTime, 0.06);
     }
+
+    if (this.gutterGain && this.gutterOsc) {
+      const gutterVol = s.sfxEnabled && inGutter && speedMs > 10 ? s.sfxVolume * 0.12 : 0;
+      this.gutterOsc.frequency.setTargetAtTime(75 + speedMs * 1.4, this.ctx.currentTime, 0.05);
+      this.gutterGain.gain.setTargetAtTime(gutterVol, this.ctx.currentTime, 0.05);
+    }
+
+    // Ambient rain + high-speed wind soundscape
+    if (this.ambientGain && this.ambientFilter) {
+      if (!s.ambientEnabled) {
+        this.ambientGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
+      } else {
+        const rainBase =
+          weather === 'heavy-rain' ? 0.12 : weather === 'light-rain' ? 0.065 : weather === 'snow' ? 0.045 : 0.015;
+        const windAdd = Math.max(0, (speedMs - 20) / 40) * 0.08;
+        this.ambientFilter.frequency.setTargetAtTime(
+          weather === 'heavy-rain' ? 1900 : weather === 'light-rain' ? 1400 : 620 + speedMs * 14,
+          this.ctx.currentTime,
+          0.12,
+        );
+        this.ambientGain.gain.setTargetAtTime(
+          s.ambientVolume * (rainBase + windAdd),
+          this.ctx.currentTime,
+          0.1,
+        );
+      }
+    }
+
+    // Distance-attenuated nearby opponent engine hum (within 28m)
+    if (this.rivalGain && this.rivalOsc) {
+      const prox = Math.max(0, 1 - nearestRivalDistM / 28);
+      const rVol = s.engineEnabled && prox > 0.02 ? s.engineVolume * 0.055 * prox * prox : 0;
+      this.rivalOsc.frequency.setTargetAtTime(84 + prox * 38, this.ctx.currentTime, 0.08);
+      this.rivalGain.gain.setTargetAtTime(rVol, this.ctx.currentTime, 0.08);
+    }
   }
 
   stopEngine(): void {
     try {
       this.engineOsc1?.stop();
       this.engineOsc2?.stop();
+      this.turboOsc?.stop();
       this.driftNoise?.stop();
+      this.gutterOsc?.stop();
+      this.ambientNoise?.stop();
+      this.rivalOsc?.stop();
     } catch {
       // ignore if already stopped
     }
     this.engineOsc1 = null;
     this.engineOsc2 = null;
+    this.turboOsc = null;
     this.engineGain = null;
+    this.turboGain = null;
     this.driftNoise = null;
     this.driftGain = null;
+    this.gutterOsc = null;
+    this.gutterGain = null;
+    this.ambientNoise = null;
+    this.ambientFilter = null;
+    this.ambientGain = null;
+    this.rivalOsc = null;
+    this.rivalGain = null;
   }
 
   playTone(freq: number, durationS: number, type: OscillatorType = 'sine', gainScale = 0.22): void {
@@ -205,7 +339,6 @@ class SoundEngine {
       const idx = this.musicStep % bassLine.length;
       const now = this.ctx.currentTime;
 
-      // Punchy Eurobeat octave bass
       const bass = this.ctx.createOscillator();
       const bGain = this.ctx.createGain();
       bass.type = 'sawtooth';
@@ -217,7 +350,6 @@ class SoundEngine {
       bass.start(now);
       bass.stop(now + 0.18);
 
-      // Energetic retro synth arpeggio on alternating steps
       if (this.musicStep % 2 === 0) {
         const lead = this.ctx.createOscillator();
         const lGain = this.ctx.createGain();
@@ -232,7 +364,7 @@ class SoundEngine {
       }
 
       this.musicStep += 1;
-    }, 202); // ~148 BPM eighth-note pulse
+    }, 202);
   }
 
   stopMusic(): void {

@@ -14,6 +14,8 @@ const GAME_KEY_CODES = new Set([
   'ShiftRight',
   'KeyR',
   'KeyC',
+  'KeyP',
+  'KeyT',
   'Escape',
   'F3',
   'F4',
@@ -22,6 +24,8 @@ const GAME_KEY_CODES = new Set([
 export interface InputCallbacks {
   onReset?: () => void;
   onCameraCycle?: () => void;
+  onPhotoModeToggle?: () => void;
+  onQuickChatToggle?: () => void;
   onEscape?: () => void;
   onDevToggle?: () => void;
   onPhysicsDebugToggle?: () => void;
@@ -66,6 +70,8 @@ export class KeyboardInput {
     if (!e.repeat) {
       if (e.code === 'KeyR') this.callbacks.onReset?.();
       if (e.code === 'KeyC') this.callbacks.onCameraCycle?.();
+      if (e.code === 'KeyP') this.callbacks.onPhotoModeToggle?.();
+      if (e.code === 'KeyT') this.callbacks.onQuickChatToggle?.();
       if (e.code === 'Escape') this.callbacks.onEscape?.();
       if (e.code === 'F3') this.callbacks.onDevToggle?.();
       if (e.code === 'F4') this.callbacks.onPhysicsDebugToggle?.();

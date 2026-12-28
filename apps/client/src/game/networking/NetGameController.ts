@@ -1,6 +1,8 @@
 import {
+  COUNTDOWN_MS,
   TICK_DT,
   computeAutopilotInput,
+  computeSlipstreamTarget,
   createInitialCarState,
   createInitialProgress,
   getTrack,
@@ -11,6 +13,7 @@ import {
   stepCar,
   type BuiltTrack,
   type CarState,
+  type CollisionMode,
   type HandlingMode,
   type InputFrame,
   type RaceCountdownPayload,
@@ -20,9 +23,16 @@ import {
   type RacerProgress,
   type RoomState,
   type Snapshot,
+  type TimeOfDay,
   type TrackId,
+  type WeatherType,
 } from '@turbo-rush/shared';
 import type { MinimapDot, NearbyRacer, RaceHudState } from '../../stores/useRaceStore';
+import {
+  ReplayRecorder,
+  type RecordedReplay,
+  type ReplayCarFrame,
+} from '../replay/replayTypes';
 import type { GameController, RenderCarState } from '../systems/GameController';
 import { KeyboardInput, isAutopilotRequested } from '../systems/input';
 import type { ClockSync } from './clockSync';
@@ -34,9 +44,15 @@ export interface NetControllerOptions {
   clockSync: ClockSync;
   room: RoomState;
   localPlayerId: string;
+  isSpectating?: boolean;
   trackId: TrackId;
+  timeOfDay?: TimeOfDay;
+  weather?: WeatherType;
+  collisionMode?: CollisionMode;
   handlingMode: HandlingMode;
   laps: number;
+  initialStartAt?: number | null;
+  initialStarted?: boolean;
   input: KeyboardInput;
   onEvent?: (event: RaceEvent) => void;
   onCountdownBeep?: (label: string) => void;
@@ -48,6 +64,9 @@ export class NetGameController implements GameController {
   readonly localPlayerId: string;
   readonly laps: number;
   readonly handlingMode: HandlingMode;
+  readonly weather: WeatherType;
+  readonly collisionMode: CollisionMode;
+  readonly isSpectating: boolean;
 
   private socket: TurboSocket;
   private clockSync: ClockSync;
@@ -80,6 +99,7 @@ export class NetGameController implements GameController {
   private wheelSpins = new Map<string, number>();
   private steerAngles = new Map<string, number>();
   private autopilot: boolean;
+  private recorder: ReplayRecorder;
 
   // Measured network metrics
   private lastSnapTimeMs = 0;
@@ -94,11 +114,16 @@ export class NetGameController implements GameController {
     this.clockSync = opts.clockSync;
     this.room = opts.room;
     this.localPlayerId = opts.localPlayerId;
+    this.isSpectating = Boolean(opts.isSpectating);
     this.track = getTrack(opts.trackId);
     this.handlingMode = opts.handlingMode;
+    this.weather = opts.weather ?? opts.room.settings.weather ?? 'clear';
+    this.collisionMode = opts.collisionMode ?? opts.room.settings.collisionMode ?? 'full';
     this.laps = opts.laps;
     this.input = opts.input;
-    this.autopilot = isAutopilotRequested();
+    this.autopilot = !this.isSpectating && isAutopilotRequested();
+    this.startAtServerMs = opts.initialStartAt ?? null;
+    this.raceStarted = Boolean(opts.initialStarted);
 
     const mySlot = Math.max(
       0,
@@ -117,6 +142,25 @@ export class NetGameController implements GameController {
       slot.pitch,
     );
     this.prevPredictedLocal = { ...this.predictedLocal };
+
+    this.recorder = new ReplayRecorder({
+      trackId: opts.trackId,
+      timeOfDay: opts.timeOfDay ?? opts.room.settings.timeOfDay ?? 'midnight',
+      weather: this.weather,
+      laps: this.laps,
+      cars: this.room.players.map((p) => ({
+        id: p.id,
+        nickname: p.nickname,
+        vehicleId: p.vehicleId,
+        color: p.color,
+        vinyl: p.vinyl ?? 'two-tone',
+        wheelStyle: p.wheelStyle ?? '5-spoke',
+        spoilerStyle: p.spoilerStyle ?? 'stock',
+        headlightTint: p.headlightTint ?? 'warm',
+        isLocal: !this.isSpectating && p.id === this.localPlayerId,
+      })),
+    });
+
     this.lastStepPerfMs = performance.now();
     this.syncRenderCars(1);
   }
@@ -129,12 +173,13 @@ export class NetGameController implements GameController {
     this.socket.on('race:results', this.onResults);
     this.socket.on('room:update', this.onRoomUpdate);
 
-    // Notify server this client's 3D scene is ready
-    this.socket.emit('race:loaded');
+    // Only active racers signal race:loaded; spectators passively observe
+    if (!this.isSpectating) {
+      this.socket.emit('race:loaded');
+    }
 
     this.lastStepPerfMs = performance.now();
     this.accumulatorS = 0;
-    // Background-tab fallback so network inputs continue at 30 Hz even if rAF is throttled
     this.intervalId = window.setInterval(() => {
       if (performance.now() - this.lastStepPerfMs > 80) {
         this.advanceSimulation(performance.now());
@@ -156,6 +201,18 @@ export class NetGameController implements GameController {
     this.socket.off('room:update', this.onRoomUpdate);
   }
 
+  getCountdownProgress(): number | null {
+    if (this.startAtServerMs === null) return null;
+    const serverNow = this.clockSync.serverNow();
+    if (serverNow >= this.startAtServerMs) return null;
+    const rem = this.startAtServerMs - serverNow;
+    return Math.max(0, Math.min(1, 1 - rem / COUNTDOWN_MS));
+  }
+
+  getReplay(): RecordedReplay {
+    return this.recorder.finalize(this.results);
+  }
+
   private onRoomUpdate = (room: RoomState): void => {
     this.room = room;
   };
@@ -172,6 +229,7 @@ export class NetGameController implements GameController {
   };
 
   private onEvent = (ev: RaceEvent): void => {
+    this.recorder.recordEvent(this.raceTimeMs, ev);
     this.opts.onEvent?.(ev);
   };
 
@@ -179,6 +237,17 @@ export class NetGameController implements GameController {
     this.results = results;
     this.opts.onResults?.(results);
   };
+
+  private estimateClientSlipstream(state: CarState): number {
+    const others = this.renderCars
+      .filter((c) => c.id !== this.localPlayerId)
+      .map((c) => ({
+        id: c.id,
+        state: c.state,
+        eligibleLeader: !c.disconnected && !c.progress.dnf,
+      }));
+    return computeSlipstreamTarget(this.localPlayerId, state, others, this.collisionMode);
+  }
 
   private onSnapshot = (snap: Snapshot): void => {
     const now = performance.now();
@@ -198,7 +267,43 @@ export class NetGameController implements GameController {
     this.raceTimeMs = snap.raceTimeMs;
     this.buffer.push(snap);
 
-    // Server reconciliation for local player
+    // Record authoritative snapshot into local replay buffer
+    const replayCars: ReplayCarFrame[] = snap.players.map((p) => ({
+      id: p.id,
+      x: p.state.x,
+      y: p.state.y,
+      z: p.state.z,
+      yaw: p.state.yaw,
+      pitch: p.state.pitch,
+      roll: p.state.roll,
+      vx: p.state.vx,
+      vy: p.state.vy,
+      vz: p.state.vz,
+      yawRate: p.state.yawRate,
+      slipAngle: p.state.slipAngle,
+      weightTransfer: p.state.weightTransfer,
+      lateralG: p.state.lateralG,
+      steerInput: p.state.steerInput,
+      drifting: p.state.drifting,
+      driftFactor: p.state.driftFactor,
+      braking: p.state.braking,
+      reversing: p.state.reversing,
+      boostTimer: p.state.boostTimer,
+      slipstream: p.state.slipstream,
+      inGutter: p.state.inGutter,
+      gear: p.state.gear,
+      rpm: p.state.rpm,
+      trackIndex: p.state.trackIndex,
+      place: p.place,
+    }));
+    this.recorder.recordFrame(snap.raceTimeMs, replayCars);
+
+    if (this.isSpectating) {
+      if (snap.raceTimeMs > 0) this.raceStarted = true;
+      return;
+    }
+
+    // Server reconciliation for local racer
     const me = snap.players.find((p) => p.id === this.localPlayerId);
     if (!me) return;
 
@@ -212,16 +317,18 @@ export class NetGameController implements GameController {
     const respawned = me.progress.respawnCount !== this.lastRespawnCount;
     this.lastRespawnCount = me.progress.respawnCount;
 
-    // Drop inputs already processed by server
     this.pendingInputs = this.pendingInputs.filter((f) => f.seq > me.lastSeq);
 
-    // Re-simulate pending inputs on top of authoritative state
     const myMeta = this.room.players.find((p) => p.id === this.localPlayerId);
     const vehicle = getVehicleDef(myMeta?.vehicleId ?? 'hachiro');
     let reconciled: CarState = { ...me.state };
     const frozen = me.progress.disconnected || me.progress.dnf;
+    const slipTarget = this.estimateClientSlipstream(reconciled);
     for (const f of this.pendingInputs) {
-      reconciled = stepCar(reconciled, f, vehicle, this.track, TICK_DT, frozen, this.handlingMode).state;
+      reconciled = stepCar(reconciled, f, vehicle, this.track, TICK_DT, frozen, this.handlingMode, {
+        weather: this.weather,
+        slipstreamTarget: slipTarget,
+      }).state;
     }
 
     const errX = oldX - reconciled.x;
@@ -238,12 +345,10 @@ export class NetGameController implements GameController {
       this.visualErrorYaw = 0;
       this.prevPredictedLocal = { ...reconciled };
     } else {
-      // Absorb reconciliation error smoothly without snapping the car or chase camera
       this.visualErrorX = errX;
       this.visualErrorY = errY;
       this.visualErrorZ = errZ;
       this.visualErrorYaw = errYaw;
-      // Keep prevPredictedLocal offset aligned so sub-tick interpolation never jumps
       const shiftX = reconciled.x - this.predictedLocal.x;
       const shiftY = reconciled.y - this.predictedLocal.y;
       const shiftZ = reconciled.z - this.predictedLocal.z;
@@ -289,6 +394,8 @@ export class NetGameController implements GameController {
       return;
     }
 
+    if (this.isSpectating) return;
+
     if (this.raceStarted && !this.localProgress.finished && !this.localProgress.dnf) {
       this.prevPredictedLocal = { ...this.predictedLocal };
 
@@ -305,6 +412,7 @@ export class NetGameController implements GameController {
 
       const myMeta = this.room.players.find((p) => p.id === this.localPlayerId);
       const vehicle = getVehicleDef(myMeta?.vehicleId ?? 'hachiro');
+      const slipTarget = this.estimateClientSlipstream(this.predictedLocal);
       this.predictedLocal = stepCar(
         this.predictedLocal,
         frame,
@@ -313,6 +421,10 @@ export class NetGameController implements GameController {
         TICK_DT,
         false,
         this.handlingMode,
+        {
+          weather: this.weather,
+          slipstreamTarget: slipTarget,
+        },
       ).state;
       this.steerAngles.set(this.localPlayerId, frame.steer * 0.45);
     } else if (this.raceStarted) {
@@ -323,7 +435,6 @@ export class NetGameController implements GameController {
   updateRender(dt: number): void {
     this.advanceSimulation(performance.now());
 
-    // Decay visual reconciliation position & yaw offsets smoothly
     const decay = Math.exp(-dt * 9);
     this.visualErrorX *= decay;
     this.visualErrorY *= decay;
@@ -335,7 +446,7 @@ export class NetGameController implements GameController {
     if (Math.abs(this.visualErrorYaw) < 0.002) this.visualErrorYaw = 0;
 
     const alpha =
-      this.raceStarted && !this.localProgress.finished && !this.localProgress.dnf
+      !this.isSpectating && this.raceStarted && !this.localProgress.finished && !this.localProgress.dnf
         ? Math.max(0, Math.min(1, this.accumulatorS / TICK_DT))
         : 1;
     this.syncRenderCars(alpha);
@@ -347,7 +458,7 @@ export class NetGameController implements GameController {
     const out: RenderCarState[] = [];
 
     this.room.players.forEach((p, idx) => {
-      const isLocal = p.id === this.localPlayerId;
+      const isLocal = !this.isSpectating && p.id === this.localPlayerId;
       if (isLocal) {
         const interpX = lerp(this.prevPredictedLocal.x, this.predictedLocal.x, t);
         const interpY = lerp(this.prevPredictedLocal.y, this.predictedLocal.y, t);
@@ -377,6 +488,12 @@ export class NetGameController implements GameController {
             this.predictedLocal.weightTransfer,
             t,
           ),
+          slipstream: lerp(this.prevPredictedLocal.slipstream, this.predictedLocal.slipstream, t),
+          gutterFactor: lerp(
+            this.prevPredictedLocal.gutterFactor,
+            this.predictedLocal.gutterFactor,
+            t,
+          ),
         };
         out.push({
           id: p.id,
@@ -384,6 +501,9 @@ export class NetGameController implements GameController {
           vehicleId: p.vehicleId,
           color: p.color,
           vinyl: p.vinyl ?? 'two-tone',
+          wheelStyle: p.wheelStyle ?? '5-spoke',
+          spoilerStyle: p.spoilerStyle ?? 'stock',
+          headlightTint: p.headlightTint ?? 'warm',
           isLocal: true,
           state: displayState,
           progress: this.localProgress,
@@ -401,11 +521,14 @@ export class NetGameController implements GameController {
             vehicleId: p.vehicleId,
             color: p.color,
             vinyl: p.vinyl ?? 'two-tone',
+            wheelStyle: p.wheelStyle ?? '5-spoke',
+            spoilerStyle: p.spoilerStyle ?? 'stock',
+            headlightTint: p.headlightTint ?? 'warm',
             isLocal: false,
             state: sampled.state,
             progress: sampled.progress,
             place: sampled.place,
-            steerAngle: sampled.state.yawRate * 0.2,
+            steerAngle: sampled.state.steerInput * 0.42,
             wheelSpin: 0,
             disconnected: !p.connected || sampled.progress.disconnected,
           });
@@ -418,6 +541,9 @@ export class NetGameController implements GameController {
             vehicleId: p.vehicleId,
             color: p.color,
             vinyl: p.vinyl ?? 'two-tone',
+            wheelStyle: p.wheelStyle ?? '5-spoke',
+            spoilerStyle: p.spoilerStyle ?? 'stock',
+            headlightTint: p.headlightTint ?? 'warm',
             isLocal: false,
             state: createInitialCarState(
               slot.x,
@@ -446,10 +572,12 @@ export class NetGameController implements GameController {
   }
 
   getLocalRenderCar(): RenderCarState | undefined {
+    if (this.isSpectating) return this.renderCars[0];
     return this.renderCars.find((c) => c.isLocal);
   }
 
   requestReset(): void {
+    if (this.isSpectating) return;
     this.socket.emit('vehicle:reset', () => undefined);
   }
 
@@ -457,8 +585,10 @@ export class NetGameController implements GameController {
     return this.results;
   }
 
-  getHudState(): Partial<RaceHudState> {
-    const local = this.getLocalRenderCar();
+  getHudState(targetCarId?: string): Partial<RaceHudState> {
+    const local = targetCarId
+      ? this.renderCars.find((c) => c.id === targetCarId) ?? this.getLocalRenderCar()
+      : this.getLocalRenderCar();
     if (!local) return {};
     const vehicle = getVehicleDef(local.vehicleId);
     const speedMs = Math.hypot(local.state.vx, local.state.vz);
@@ -482,11 +612,11 @@ export class NetGameController implements GameController {
       x: c.state.x,
       z: c.state.z,
       color: c.color,
-      isLocal: c.isLocal,
+      isLocal: c.id === local.id,
     }));
 
     const nearby: NearbyRacer[] = this.renderCars
-      .filter((c) => !c.isLocal)
+      .filter((c) => c.id !== local.id)
       .map((c) => ({
         id: c.id,
         nickname: c.nickname,
@@ -552,6 +682,9 @@ export class NetGameController implements GameController {
       drifting: local.state.drifting,
       braking: local.state.braking,
       boosting,
+      slipstream: local.state.slipstream,
+      inGutter: local.state.inGutter,
+      gutterFactor: local.state.gutterFactor,
       wrongWay: local.progress.wrongWay,
       finished: local.progress.finished,
       countdownLabel,

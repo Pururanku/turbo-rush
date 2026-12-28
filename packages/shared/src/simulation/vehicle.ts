@@ -1,11 +1,18 @@
-import { CAR_RADIUS } from '../constants/game';
+import { CAR_RADIUS, WEATHER_PHYSICS, type WeatherType } from '../constants/game';
 import { getHandlingPreset, type HandlingMode } from '../constants/handling';
-import { findActiveBoostPad, sampleTrackSurface } from '../tracks/query';
+import { findActiveBoostPad, findActiveGutterZone, sampleTrackSurface } from '../tracks/query';
 import type { BuiltTrack } from '../tracks/buildTrack';
 import type { InputFrame } from '../types/input';
 import type { CarState } from '../types/race';
 import type { VehicleDefinition } from '../types/vehicle';
 import { clamp, normalizeAngle } from '../utilities/math';
+import { SLIPSTREAM_TUNING } from './slipstream';
+
+export interface StepCarEnv {
+  weather?: WeatherType;
+  slipstreamTarget?: number; // 0..1 precomputed from eligible leading cars
+  controlledBrake?: boolean; // fair server braking fallback when disconnected
+}
 
 export interface StepCarResult {
   state: CarState;
@@ -111,6 +118,9 @@ export function createInitialCarState(
     driftFactor: 0,
     handbrakeActive: false,
     stabilizationApplied: 0,
+    slipstream: 0,
+    inGutter: false,
+    gutterFactor: 0,
     trackIndex,
   };
 }
@@ -161,6 +171,7 @@ export function stepCar(
   dt: number,
   frozen: boolean,
   handlingMode: HandlingMode = 'balanced',
+  env?: StepCarEnv,
 ): StepCarResult {
   if (frozen) {
     return {
@@ -184,6 +195,9 @@ export function stepCar(
         driftFactor: 0,
         handbrakeActive: false,
         stabilizationApplied: 0,
+        slipstream: 0,
+        inGutter: false,
+        gutterFactor: 0,
       },
       hitBoostPad: false,
       hitBarrier: false,
@@ -192,11 +206,26 @@ export function stepCar(
   }
 
   const preset = getHandlingPreset(handlingMode);
-  const throttle = input ? input.throttle : 0;
-  const brake = input ? input.brake : 0;
-  const targetSteer = input ? clamp(input.steer, -1, 1) : 0;
-  const handbrake = input ? input.handbrake : false;
-  const wantsNitro = input ? input.nitro : false;
+  const weather = env?.weather ?? 'clear';
+  const wp = WEATHER_PHYSICS[weather] ?? WEATHER_PHYSICS.clear;
+  const surfaceGripMult = clamp(
+    wp.gripMult + (vehicle.drivetrain === 'AWD' ? wp.awdBonus : 0),
+    0.55,
+    1.0,
+  );
+  const controlledBrake = Boolean(env?.controlledBrake);
+  const throttle = controlledBrake ? 0 : input ? input.throttle : 0;
+  const brake = controlledBrake ? 1 : input ? input.brake : 0;
+  const targetSteer = controlledBrake ? 0 : input ? clamp(input.steer, -1, 1) : 0;
+  const handbrake = controlledBrake ? false : input ? input.handbrake : false;
+  const wantsNitro = controlledBrake ? false : input ? input.nitro : false;
+
+  // Smooth aerodynamic slipstream activation & deactivation
+  const slipstreamTarget = controlledBrake ? 0 : clamp(env?.slipstreamTarget ?? 0, 0, 1);
+  const slipRate = slipstreamTarget > car.slipstream ? 2.6 : 3.8;
+  const slipstream =
+    (car.slipstream ?? 0) +
+    (slipstreamTarget - (car.slipstream ?? 0)) * (1 - Math.exp(-dt * slipRate));
 
   // Smooth steering input slightly inside physics so keyboard & network inputs transition cleanly
   let steerInput = car.steerInput;
@@ -228,6 +257,8 @@ export function stepCar(
   let reversing = false;
   let slipAngle = 0;
   let stabilizationApplied = 0;
+  let gutterFactor = clamp(car.gutterFactor ?? 0, 0, 1);
+  let inGutter = false;
 
   const hardCap = vehicle.maxSpeed * PHYSICS_TUNING.hardCapMult;
   const usingNitro = wantsNitro && nitro > 0 && throttle > 0;
@@ -270,12 +301,13 @@ export function stepCar(
     const gLat =
       -PHYSICS_TUNING.gravityAccel * PHYSICS_TUNING.lateralSlopeGravityScale * sinLatSlope;
 
-    // Slope-aware effective speed ceiling (downhill allows modest bounded overspeed)
+    // Slope-aware effective speed ceiling (downhill + bounded aerodynamic slipstream)
     const downhillBonus =
       sinHeadingSlope < -0.015
         ? clamp(-sinHeadingSlope / 0.11, 0, 1) * (PHYSICS_TUNING.downhillOverspeedMult - 1)
         : 0;
-    let maxEff = vehicle.maxSpeed * (1 + downhillBonus);
+    const draftBonus = slipstream * (SLIPSTREAM_TUNING.draftSpeedBonusMult - 1);
+    let maxEff = vehicle.maxSpeed * (1 + downhillBonus + draftBonus);
     if (usingNitro) {
       maxEff = Math.max(maxEff, vehicle.maxSpeed * PHYSICS_TUNING.nitroSpeedMult);
     }
@@ -289,6 +321,22 @@ export function stepCar(
     const vL = vx * rx + vz * rz;
     const speed = Math.hypot(vx, vz);
 
+    // Check designated roadside gutter zone activation (strictly in explicit hairpin zones)
+    const activeGutter = findActiveGutterZone(track, trackIndex, surf.lateral);
+    const headingAlignRoad = fx * surf.htx + fz * surf.htz;
+    const gutterValid =
+      activeGutter !== null &&
+      !controlledBrake &&
+      speed >= activeGutter.entrySpeedMin &&
+      speed <= activeGutter.entrySpeedMax &&
+      vF > 10 &&
+      headingAlignRoad > 0.72 &&
+      activeGutter.side * steerInput >= -0.2;
+    const gutterRate = gutterValid ? 8.5 : 6.0;
+    gutterFactor += ((gutterValid ? 1 : 0) - gutterFactor) * (1 - Math.exp(-subDt * gutterRate));
+    if (gutterFactor < 0.02) gutterFactor = 0;
+    inGutter = gutterFactor > 0.25 && activeGutter !== null;
+
     // Slip angle with low-speed safeguard and clean reverse handling
     if (speed > 2.2) {
       slipAngle =
@@ -299,35 +347,46 @@ export function stepCar(
       slipAngle = 0;
     }
 
-    // 1. Longitudinal acceleration / braking / reverse + road slope gravity
+    // 1. Longitudinal acceleration / braking / reverse + road slope gravity + weather/drivetrain
     let longAccel = gLong;
     braking = false;
     reversing = false;
 
     if (throttle > 0) {
       const ratio = Math.max(vF, 0) / Math.max(maxEff, 1);
-      const tractionDrive = 0.65 + 0.35 * clamp(rearGripState, 0.25, 1.0);
-      longAccel += vehicle.accel * Math.max(0, 1 - ratio * 0.92) * tractionDrive;
+      // AWD retains stronger forward drive under slip & uphill climbs
+      const isAwd = vehicle.drivetrain === 'AWD';
+      const tractionDrive = isAwd
+        ? 0.84 + 0.16 * clamp(rearGripState, 0.25, 1.0)
+        : 0.65 + 0.35 * clamp(rearGripState, 0.25, 1.0);
+      const awdUphillBoost = isAwd && sinHeadingSlope > 0.03 ? 1.1 : 1.0;
+      const weatherDrive = isAwd
+        ? 0.9 + 0.1 * surfaceGripMult
+        : 0.7 + 0.3 * surfaceGripMult;
+      longAccel +=
+        vehicle.accel * Math.max(0, 1 - ratio * 0.92) * tractionDrive * awdUphillBoost * weatherDrive;
       if (usingNitro) longAccel += PHYSICS_TUNING.nitroAccel;
       if (boostTimer > 0) longAccel += PHYSICS_TUNING.boostPadAccel;
     } else if (brake > 0) {
       if (vF > 0.6) {
         braking = true;
-        longAccel -= PHYSICS_TUNING.brakeDecel;
+        longAccel -= PHYSICS_TUNING.brakeDecel * wp.brakeMult;
+      } else if (controlledBrake) {
+        // Controlled disconnect braking stops safely at 0 without reversing
+        braking = true;
+        longAccel = -vF * 18;
       } else if (vF < -0.6 && gLong < -0.35) {
-        // Reversing uphill: stay bounded cleanly
         reversing = true;
         if (vF > -PHYSICS_TUNING.reverseMaxSpeed) {
-          longAccel -= vehicle.accel * 0.58;
+          longAccel -= vehicle.accel * 0.58 * surfaceGripMult;
         }
       } else {
         reversing = true;
         if (vF > -PHYSICS_TUNING.reverseMaxSpeed) {
-          longAccel -= vehicle.accel * 0.58;
+          longAccel -= vehicle.accel * 0.58 * surfaceGripMult;
         }
       }
     } else {
-      // Passive coasting resistance: lighter on descents so downhill gravity genuinely builds momentum
       const downhillCoasting = gLong > 0.25 && vF >= -0.2;
       const effRollDrag = downhillCoasting
         ? PHYSICS_TUNING.rollingDrag * PHYSICS_TUNING.downhillCoastDragMult
@@ -335,8 +394,23 @@ export function stepCar(
       longAccel -= vF * effRollDrag;
     }
 
-    // Air drag along velocity
-    longAccel -= vF * PHYSICS_TUNING.airDrag;
+    // Air drag (reduced smoothly when drafting in an eligible slipstream wake)
+    const effAirDrag =
+      PHYSICS_TUNING.airDrag *
+      wp.dragMult *
+      (1 - SLIPSTREAM_TUNING.maxAirDragReduction * slipstream);
+    longAccel -= vF * effAirDrag;
+
+    // Subtle bounded aerodynamic slipstream pull at high speed
+    if (slipstream > 0.02 && vF > SLIPSTREAM_TUNING.minSpeedMs && throttle > 0) {
+      const draftScale = clamp(vF / vehicle.maxSpeed, 0, 1);
+      longAccel += SLIPSTREAM_TUNING.draftAccelMax * slipstream * draftScale * draftScale;
+    }
+
+    // Moderate channel surface drag while hooking a designated gutter zone (prevents free straight-line abuse)
+    if (gutterFactor > 0.05 && activeGutter) {
+      longAccel -= activeGutter.dragPenalty * gutterFactor;
+    }
 
     // Handbrake applies moderate rear braking resistance (and acts as hill-hold when near standstill)
     if (handbrake) {
@@ -400,8 +474,11 @@ export function stepCar(
     rearGripState = clamp(rearGripState, vehicle.handbrakeRearGrip, 1.05);
 
     const latSat = 1 - 0.08 * clamp(Math.abs(lateralG) / 1.8, 0, 1);
-    const effFrontGrip = vehicle.frontGrip * frontLoadMult * latSat;
-    const effRearGrip = vehicle.rearGrip * rearGripState * rearLoadMult * latSat;
+    const gutterGripF = activeGutter ? 1 + activeGutter.gripBonus * gutterFactor : 1;
+    const gutterGripR = activeGutter ? 1 + activeGutter.gripBonus * 0.85 * gutterFactor : 1;
+    const effFrontGrip = vehicle.frontGrip * frontLoadMult * latSat * surfaceGripMult * gutterGripF;
+    const effRearGrip =
+      vehicle.rearGrip * rearGripState * rearLoadMult * latSat * surfaceGripMult * gutterGripR;
     frontGripOut = effFrontGrip;
 
     // 4. Dual-Axle Bicycle Model Tire Forces & Angular Momentum
@@ -460,6 +537,19 @@ export function stepCar(
 
       const massNorm = 0.72 + 0.28 * vehicle.mass;
       latAccel = (FyFront + FyRear) / massNorm + gLat;
+
+      // Designated gutter zone outward-sliding resistance (bounded, never snaps path or locks steering)
+      if (gutterFactor > 0.05 && activeGutter) {
+        const outwardVel = -(vx * surf.nx + vz * surf.nz) * activeGutter.side;
+        if (outwardVel > 0.2) {
+          const resistMag = Math.min(
+            activeGutter.outwardResist * gutterFactor,
+            outwardVel * 4.5 * gutterFactor,
+          );
+          const inwardLocalR = (surf.nx * rx + surf.nz * rz) * activeGutter.side;
+          latAccel += inwardLocalR * resistMag;
+        }
+      }
 
       let yawTorque = (-FyFront * Lf + FyRear * Lr) * 0.38;
 
@@ -718,6 +808,9 @@ export function stepCar(
       driftFactor,
       handbrakeActive: handbrake,
       stabilizationApplied,
+      slipstream,
+      inGutter,
+      gutterFactor,
       trackIndex: surfFinal.index,
     },
     hitBoostPad,

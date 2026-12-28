@@ -70,6 +70,8 @@ export class RaceSession {
       })),
       room.code,
       room.settings.handlingMode,
+      room.settings.weather,
+      room.settings.collisionMode,
     );
   }
 
@@ -83,7 +85,9 @@ export class RaceSession {
     this.hooks.onLoad(this.room.code, {
       trackId: this.room.settings.trackId,
       timeOfDay: this.room.settings.timeOfDay,
+      weather: this.room.settings.weather,
       handlingMode: this.room.settings.handlingMode,
+      collisionMode: this.room.settings.collisionMode,
       laps: this.sim.laps,
       grid: this.grid,
     });
@@ -239,6 +243,29 @@ export class RaceSession {
     }
   }
 
+  getSpectatorSyncPayload(): {
+    loadPayload: RaceLoadPayload;
+    startAt: number;
+    phase: Room['phase'];
+    snapshot: Snapshot;
+  } {
+    return {
+      loadPayload: {
+        trackId: this.room.settings.trackId,
+        timeOfDay: this.room.settings.timeOfDay,
+        weather: this.room.settings.weather,
+        handlingMode: this.room.settings.handlingMode,
+        collisionMode: this.room.settings.collisionMode,
+        laps: this.sim.laps,
+        grid: this.grid,
+        spectating: true,
+      },
+      startAt: this.startAtMs,
+      phase: this.room.phase,
+      snapshot: this.sim.getSnapshot(this.clock.now()),
+    };
+  }
+
   handlePlayerReconnect(playerId: string): {
     loadPayload: RaceLoadPayload;
     startAt: number;
@@ -254,7 +281,9 @@ export class RaceSession {
       loadPayload: {
         trackId: this.room.settings.trackId,
         timeOfDay: this.room.settings.timeOfDay,
+        weather: this.room.settings.weather,
         handlingMode: this.room.settings.handlingMode,
+        collisionMode: this.room.settings.collisionMode,
         laps: this.sim.laps,
         grid: this.grid,
       },

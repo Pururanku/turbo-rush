@@ -1,5 +1,5 @@
 import { clamp, lerp, wrapIndex } from '../utilities/math';
-import type { BoostPad, BuiltTrack, TrackSample } from './buildTrack';
+import type { BoostPad, BuiltTrack, GutterZone, TrackSample } from './buildTrack';
 
 export interface NearestSampleResult {
   index: number;
@@ -220,6 +220,22 @@ export function findActiveBoostPad(
     if (!inS) continue;
     if (Math.abs(lateral - pad.lateralCenter) <= pad.lateralHalfWidth) {
       return pad;
+    }
+  }
+  return null;
+}
+
+export function findActiveGutterZone(
+  track: BuiltTrack,
+  sampleIndex: number,
+  lateral: number,
+): GutterZone | null {
+  for (const gz of track.gutterZones) {
+    if (sampleIndex < gz.startSampleIndex || sampleIndex > gz.endSampleIndex) {
+      continue;
+    }
+    if (lateral >= gz.lateralMin && lateral <= gz.lateralMax) {
+      return gz;
     }
   }
   return null;

@@ -79,6 +79,24 @@ export interface BoostPad {
   length: number;
 }
 
+/**
+ * Designated roadside drainage channel on selected mountain hairpins.
+ * Shared authoritatively between physics, rendering, and multiplayer server.
+ */
+export interface GutterZone {
+  id: number;
+  startSampleIndex: number;
+  endSampleIndex: number;
+  side: 1 | -1; // +1 = left inner edge, -1 = right inner edge
+  lateralMin: number; // inner edge signed lateral bound
+  lateralMax: number; // outer edge signed lateral bound
+  entrySpeedMin: number;
+  entrySpeedMax: number;
+  gripBonus: number;
+  outwardResist: number;
+  dragPenalty: number;
+}
+
 export interface ElevationProfilePoint {
   frac: number; // 0..1 along timed route
   distM: number;
@@ -128,6 +146,7 @@ export interface BuiltTrack {
   checkpoints: readonly CheckpointGate[];
   spawnSlots: readonly SpawnSlot[];
   boostPads: readonly BoostPad[];
+  gutterZones: readonly GutterZone[];
 }
 
 function smoothElevations(points: Point3D[], isClosed: boolean, passes = 4): void {
@@ -464,6 +483,49 @@ export function buildTrack(def: TrackDefinition): BuiltTrack {
     });
   }
 
+  // Designated roadside drainage gutter zones on selected technical mountain hairpins
+  // Strictly limited to inner apexes of sharp bends; arbitrary road edges never activate gutter physics.
+  const gutterZones: GutterZone[] = [];
+  const gStartScan = def.isClosed ? 18 : startSampleIndex + 16;
+  const gEndScan = def.isClosed ? count - 18 : finishSampleIndex - 16;
+  const minHairpinCurv = 0.0145;
+  let zoneStart = -1;
+  let zoneSide: 1 | -1 = 1;
+
+  for (let i = gStartScan; i <= gEndScan; i++) {
+    const curv = samples[i].curvature;
+    const isSharp = Math.abs(curv) >= minHairpinCurv;
+    // cross = a.htx * b.htz - a.htz * b.htx is negative on left turns (+N) and positive on right turns (-N)
+    const curSide: 1 | -1 = curv >= 0 ? -1 : 1;
+
+    if (isSharp && zoneStart === -1) {
+      zoneStart = i;
+      zoneSide = curSide;
+    } else if (zoneStart !== -1 && (!isSharp || curSide !== zoneSide || i === gEndScan)) {
+      const zoneEnd = isSharp && curSide === zoneSide ? i : i - 1;
+      const lenSamples = zoneEnd - zoneStart + 1;
+      if (lenSamples >= 6) {
+        const outerLat = def.halfWidth - 0.35;
+        const innerLat = def.halfWidth - 2.65;
+        gutterZones.push({
+          id: gutterZones.length,
+          startSampleIndex: zoneStart,
+          endSampleIndex: zoneEnd,
+          side: zoneSide,
+          lateralMin: zoneSide > 0 ? innerLat : -outerLat,
+          lateralMax: zoneSide > 0 ? outerLat : -innerLat,
+          entrySpeedMin: 12,
+          entrySpeedMax: 43,
+          gripBonus: 0.22,
+          outwardResist: 8.2,
+          dragPenalty: 3.4,
+        });
+      }
+      zoneStart = isSharp ? i : -1;
+      zoneSide = curSide;
+    }
+  }
+
   return {
     id: def.id,
     name: def.name,
@@ -490,5 +552,6 @@ export function buildTrack(def: TrackDefinition): BuiltTrack {
     checkpoints,
     spawnSlots,
     boostPads,
+    gutterZones,
   };
 }

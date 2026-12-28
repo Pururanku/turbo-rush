@@ -1,8 +1,10 @@
 import {
   HANDLING_MODES,
   TIME_OF_DAY_OPTIONS,
+  WEATHER_OPTIONS,
   type HandlingMode,
   type TimeOfDay,
+  type WeatherType,
 } from '@turbo-rush/shared';
 import { Button } from '../components/Button';
 import { Panel } from '../components/Panel';
@@ -108,6 +110,22 @@ export function SettingsPage() {
                 />
               </label>
               <label className="flex cursor-pointer items-center justify-between">
+                <span>Cockpit Rearview Mirror</span>
+                <input
+                  type="checkbox"
+                  checked={s.mirrorsEnabled}
+                  onChange={(e) => s.updateSettings({ mirrorsEnabled: e.target.checked })}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Skip Race Intro Cinematic</span>
+                <input
+                  type="checkbox"
+                  checked={s.skipRaceIntro}
+                  onChange={(e) => s.updateSettings({ skipRaceIntro: e.target.checked })}
+                />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between">
                 <span>Camera Shake</span>
                 <input
                   type="checkbox"
@@ -183,6 +201,29 @@ export function SettingsPage() {
                     }`}
                   >
                     {tod}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2">
+              <div className="text-xs font-semibold uppercase tracking-wider text-[#E9AA54]">
+                Solo Weather
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {WEATHER_OPTIONS.map((w: WeatherType) => (
+                  <button
+                    key={w}
+                    type="button"
+                    data-testid={`solo-weather-${w}`}
+                    onClick={() => s.updateSettings({ weather: w })}
+                    className={`font-display cursor-pointer rounded-sm border py-1.5 text-[10px] uppercase ${
+                      s.weather === w
+                        ? 'border-sky-400 bg-sky-400 font-bold text-[#0F1115]'
+                        : 'border-[#F4F0E8]/20 bg-[#15171B] text-[#F4F0E8]/80'
+                    }`}
+                  >
+                    {w.replace('-', ' ')}
                   </button>
                 ))}
               </div>
@@ -303,6 +344,24 @@ export function SettingsPage() {
                   step={0.05}
                   value={s.sfxVolume}
                   onChange={(e) => s.updateSettings({ sfxVolume: Number(e.target.value) })}
+                />
+              </label>
+              <label className="flex items-center justify-between gap-3">
+                <span className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    checked={s.ambientEnabled}
+                    onChange={(e) => s.updateSettings({ ambientEnabled: e.target.checked })}
+                  />
+                  Rain &amp; Wind Ambience
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={s.ambientVolume}
+                  onChange={(e) => s.updateSettings({ ambientVolume: Number(e.target.value) })}
                 />
               </label>
             </div>

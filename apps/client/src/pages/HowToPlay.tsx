@@ -39,6 +39,25 @@ export function HowToPlay() {
               tail out, countersteer smoothly, and build turbo boost reserve twice as fast.
             </p>
           </div>
+          <div className="rounded-sm bg-[#F4F0E8]/6 p-4">
+            <h2 className="font-display text-xs uppercase tracking-wider text-sky-400">
+              Slipstream Aerodynamic Drafting
+            </h2>
+            <p className="mt-2">
+              Align cleanly behind a rival above 75 km/h on straights to cut aerodynamic drag and
+              build a slingshot overtake pass (disabled in Ghost Mode).
+            </p>
+          </div>
+          <div className="rounded-sm bg-[#F4F0E8]/6 p-4">
+            <h2 className="font-display text-xs uppercase tracking-wider text-[#E9AA54]">
+              Gutter Cornering (Designated Hairpins)
+            </h2>
+            <p className="mt-2">
+              Watch for amber entry bollards and recessed concrete drainage gutters along tight inner
+              apexes. Hook your inside tires into the gutter for extra lateral stability at the cost
+              of slight exit drag.
+            </p>
+          </div>
         </div>
       </Panel>
     </div>

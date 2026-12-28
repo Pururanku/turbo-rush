@@ -11,6 +11,7 @@ export function MainMenu() {
   const setRaceMode = useAppStore((s) => s.setRaceMode);
   const soloTrackId = useAppStore((s) => s.soloTrackId);
   const setSoloTrackId = useAppStore((s) => s.setSoloTrackId);
+  const lastReplay = useAppStore((s) => s.lastReplay);
 
   const selectedTrack = getTrack(soloTrackId);
 
@@ -97,6 +98,16 @@ export function MainMenu() {
               Credits
             </Button>
           </div>
+          {lastReplay && lastReplay.frames.length > 0 && (
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setScreen('replay')}
+              data-testid="menu-watch-replay"
+            >
+              Watch Last Replay
+            </Button>
+          )}
         </nav>
 
         <footer className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#F4F0E8]/60">

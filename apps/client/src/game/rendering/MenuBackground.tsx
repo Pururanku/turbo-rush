@@ -18,6 +18,9 @@ function OverlookScene() {
   const vehicleId = useAppStore((s) => s.vehicleId);
   const color = useAppStore((s) => s.color);
   const vinyl = useAppStore((s) => s.vinyl);
+  const wheelStyle = useAppStore((s) => s.wheelStyle);
+  const spoilerStyle = useAppStore((s) => s.spoilerStyle);
+  const headlightTint = useAppStore((s) => s.headlightTint);
   const reducedMotion = useSettingsStore((s) => s.reducedMotion);
   const toonOutlines = useSettingsStore((s) => s.toonOutlines);
 
@@ -171,6 +174,9 @@ function OverlookScene() {
           vehicleId={vehicleId}
           color={color}
           vinyl={vinyl}
+          wheelStyle={wheelStyle}
+          spoilerStyle={spoilerStyle}
+          headlightTint={headlightTint}
           isLocal={true}
           timeOfDay="midnight"
           outlinesEnabled={toonOutlines}

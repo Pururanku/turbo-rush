@@ -12,6 +12,7 @@ export * from './tracks/buildTrack';
 export * from './tracks/kuroyamaPass';
 export * from './tracks/query';
 export * from './simulation/vehicle';
+export * from './simulation/slipstream';
 export * from './simulation/collisions';
 export * from './simulation/progress';
 export * from './simulation/standings';

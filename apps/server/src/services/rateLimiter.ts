@@ -31,6 +31,7 @@ export class SocketRateLimiter {
   private inputBucket: Bucket;
   private roomBucket: Bucket;
   private pingBucket: Bucket;
+  private chatBucket: Bucket;
   private inputDropTimes: number[] = [];
 
   constructor(nowMs: number = Date.now()) {
@@ -51,6 +52,12 @@ export class SocketRateLimiter {
       lastRefillMs: nowMs,
       ratePerSec: RATE_LIMIT_PING_PER_SEC,
       burst: RATE_LIMIT_PING_BURST,
+    };
+    this.chatBucket = {
+      tokens: 3,
+      lastRefillMs: nowMs,
+      ratePerSec: 0.67, // ~1 quick-chat message per 1.5s, burst 3
+      burst: 3,
     };
   }
 
@@ -75,5 +82,9 @@ export class SocketRateLimiter {
 
   allowPing(nowMs: number = Date.now()): boolean {
     return consume(this.pingBucket, nowMs);
+  }
+
+  allowChat(nowMs: number = Date.now()): boolean {
+    return consume(this.chatBucket, nowMs);
   }
 }

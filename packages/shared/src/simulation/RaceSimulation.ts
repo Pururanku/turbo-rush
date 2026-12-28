@@ -1,4 +1,10 @@
-import { RESET_COOLDOWN_MS, TICK_DT } from '../constants/game';
+import {
+  COLLISION_GRACE_MS,
+  RESET_COOLDOWN_MS,
+  TICK_DT,
+  type CollisionMode,
+  type WeatherType,
+} from '../constants/game';
 import type { HandlingMode } from '../constants/handling';
 import { INPUT_QUEUE_MAX } from '../constants/network';
 import type { BuiltTrack } from '../tracks/buildTrack';
@@ -16,6 +22,7 @@ import type { VehicleId } from '../types/vehicle';
 import { getVehicleDef } from '../vehicles/definitions';
 import { resolveCarCollisions, type CollidableCar } from './collisions';
 import { createInitialProgress, updateProgress } from './progress';
+import { computeSlipstreamTarget, type SlipstreamCandidate } from './slipstream';
 import { computePlaces, compareStandings } from './standings';
 import { createInitialCarState, stepCar } from './vehicle';
 
@@ -45,6 +52,8 @@ export class RaceSimulation {
   readonly laps: number;
   readonly roomCode: string;
   readonly handlingMode: HandlingMode;
+  readonly weather: WeatherType;
+  readonly collisionMode: CollisionMode;
   tick = 0;
   raceTimeMs = 0;
   started = false;
@@ -57,11 +66,15 @@ export class RaceSimulation {
     entrants: readonly RaceEntrant[],
     roomCode = 'SOLO',
     handlingMode: HandlingMode = 'balanced',
+    weather: WeatherType = 'clear',
+    collisionMode: CollisionMode = 'full',
   ) {
     this.track = track;
     this.laps = track.isClosed ? laps : 1;
     this.roomCode = roomCode;
     this.handlingMode = handlingMode;
+    this.weather = weather;
+    this.collisionMode = collisionMode;
 
     entrants.forEach((entrant, idx) => {
       const slotDef = track.spawnSlots[entrant.slot % track.spawnSlots.length];
@@ -200,7 +213,17 @@ export class RaceSimulation {
 
     this.raceTimeMs += dt * 1000;
 
-    // 1. Step each vehicle using queued input (or repeat last input if empty)
+    // 1. Precompute server-authoritative aerodynamic slipstream targets for each active racer
+    const slipCandidates: SlipstreamCandidate[] = this.orderedIds.map((id) => {
+      const r = this.racers.get(id)!;
+      return {
+        id,
+        state: r.state,
+        eligibleLeader: !r.progress.disconnected && !r.progress.dnf && !r.progress.finished,
+      };
+    });
+
+    // 2. Step each vehicle using queued input (or controlled braking on disconnect)
     const prevPositions = new Map<string, { x: number; z: number }>();
     const collidables: CollidableCar[] = [];
 
@@ -209,12 +232,12 @@ export class RaceSimulation {
       prevPositions.set(id, { x: racer.state.x, z: racer.state.z });
 
       const vehicle = getVehicleDef(racer.entrant.vehicleId);
-      const isFrozen =
-        racer.progress.disconnected || racer.progress.dnf;
+      const isDisconnected = racer.progress.disconnected;
+      const isFrozen = racer.progress.dnf;
       const isFinished = racer.progress.finished;
 
       let input: InputFrame | null = null;
-      if (!isFrozen && !isFinished) {
+      if (!isDisconnected && !isFrozen && !isFinished) {
         if (racer.inputQueue.length > 0) {
           input = racer.inputQueue.shift()!;
           racer.lastInput = input;
@@ -224,6 +247,11 @@ export class RaceSimulation {
         }
       }
 
+      const slipstreamTarget =
+        !isDisconnected && !isFrozen && !isFinished
+          ? computeSlipstreamTarget(id, racer.state, slipCandidates, this.collisionMode)
+          : 0;
+
       const res = stepCar(
         racer.state,
         input,
@@ -232,6 +260,11 @@ export class RaceSimulation {
         dt,
         isFrozen,
         this.handlingMode,
+        {
+          weather: this.weather,
+          slipstreamTarget,
+          controlledBrake: isDisconnected,
+        },
       );
       racer.state = res.state;
 
@@ -259,12 +292,17 @@ export class RaceSimulation {
         id,
         state: racer.state,
         mass: vehicle.mass,
-        active: !isFrozen,
+        active: !isFrozen && !isDisconnected,
       });
     }
 
-    // 2. Pairwise car collisions
-    resolveCarCollisions(collidables);
+    // 3. Pairwise car collisions (honoring full / ghost / starting-grace collision rules)
+    const collisionsActive =
+      this.collisionMode === 'full' ||
+      (this.collisionMode === 'grace' && this.raceTimeMs >= COLLISION_GRACE_MS);
+    if (collisionsActive) {
+      resolveCarCollisions(collidables);
+    }
 
     // 3. Update progress & auto-respawn if wrong way > 6 s
     for (const id of this.orderedIds) {

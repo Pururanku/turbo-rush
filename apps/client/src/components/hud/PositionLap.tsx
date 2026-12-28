@@ -1,6 +1,7 @@
+import type { WeatherType } from '@turbo-rush/shared';
 import { useRaceStore } from '../../stores/useRaceStore';
 
-export function PositionLap() {
+export function PositionLap({ weather = 'clear' }: { weather?: WeatherType }) {
   const place = useRaceStore((s) => s.place);
   const totalRacers = useRaceStore((s) => s.totalRacers);
   const isSprint = useRaceStore((s) => s.isSprint);
@@ -61,6 +62,20 @@ export function PositionLap() {
           {gradePct.toFixed(1)}%
         </div>
       </div>
+
+      {weather !== 'clear' && (
+        <div
+          className="touge-panel flex flex-col justify-center rounded-sm border border-sky-400/35 px-3 py-1.5 text-center"
+          data-testid="hud-weather-badge"
+        >
+          <div className="text-[9px] font-semibold uppercase tracking-widest text-sky-300">
+            WEATHER
+          </div>
+          <div className="font-display text-xs font-bold uppercase text-[#F4F0E8]">
+            {weather.replace('-', ' ')}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

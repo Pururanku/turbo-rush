@@ -6,7 +6,13 @@ import { isTestHooksEnabled } from '../../game/systems/input';
  * Development-only Physics & Drift Diagnostics Overlay (toggled via F4).
  * Disabled in production builds unless VITE_ENABLE_TEST_HOOKS=true.
  */
-export function PhysicsDebugOverlay({ handlingMode }: { handlingMode: string }) {
+export function PhysicsDebugOverlay({
+  handlingMode,
+  weather = 'clear',
+}: {
+  handlingMode: string;
+  weather?: string;
+}) {
   const show = useSettingsStore((s) => s.showPhysicsDebug);
   const r = useRaceStore();
 
@@ -65,6 +71,16 @@ export function PhysicsDebugOverlay({ handlingMode }: { handlingMode: string }) 
         </span>
         <span>Auto Stab:</span>
         <span className="text-right">{r.stabilizationApplied.toFixed(2)}</span>
+        <span>Slipstream:</span>
+        <span className={`text-right font-bold ${r.slipstream > 0.18 ? 'text-sky-400' : ''}`}>
+          {Math.round(r.slipstream * 100)}%
+        </span>
+        <span>Gutter Hook:</span>
+        <span className={`text-right font-bold ${r.inGutter ? 'text-[#E9AA54]' : ''}`}>
+          {r.inGutter ? `ACTIVE (${Math.round(r.gutterFactor * 100)}%)` : 'OFF'}
+        </span>
+        <span>Weather:</span>
+        <span className="text-right uppercase">{weather}</span>
       </div>
     </div>
   );

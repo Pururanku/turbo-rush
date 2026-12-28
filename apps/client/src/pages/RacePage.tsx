@@ -1,33 +1,58 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { isTrackId, type TrackId } from '@turbo-rush/shared';
+import {
+  isTrackId,
+  isWeatherType,
+  type TrackId,
+  type WeatherType,
+} from '@turbo-rush/shared';
+import { Button } from '../components/Button';
 import { ConnectionBadge } from '../components/ConnectionBadge';
+import { PhotoModeOverlay } from '../components/PhotoModeOverlay';
+import { QuickChat } from '../components/QuickChat';
 import { CheckpointArrow } from '../components/hud/CheckpointArrow';
 import { Countdown } from '../components/hud/Countdown';
 import { DevOverlay } from '../components/hud/DevOverlay';
-import { PhysicsDebugOverlay } from '../components/hud/PhysicsDebugOverlay';
 import { Minimap } from '../components/hud/Minimap';
 import { NearbyPlayers } from '../components/hud/NearbyPlayers';
 import { NitroMeter } from '../components/hud/NitroMeter';
 import { PauseMenu } from '../components/hud/PauseMenu';
+import { PhysicsDebugOverlay } from '../components/hud/PhysicsDebugOverlay';
 import { PositionLap } from '../components/hud/PositionLap';
 import { RaceTimer } from '../components/hud/RaceTimer';
 import { Speedometer } from '../components/hud/Speedometer';
+import {
+  DEFAULT_PHOTO_MODE_CONFIG,
+  type PhotoModeConfig,
+} from '../game/cameras/CameraRig';
+import type { ClockSync } from '../game/networking/clockSync';
 import { NetGameController } from '../game/networking/NetGameController';
 import { getSocket } from '../game/networking/socket';
-import type { ClockSync } from '../game/networking/clockSync';
 import { GameCanvas } from '../game/rendering/GameCanvas';
+import type { ReplayCameraMode } from '../game/replay/replayTypes';
 import { soundEngine } from '../game/systems/audio';
 import type { GameController } from '../game/systems/GameController';
 import { KeyboardInput, isTestHooksEnabled } from '../game/systems/input';
 import { LocalGameController } from '../game/systems/LocalGameController';
 import { useAppStore } from '../stores/useAppStore';
 import { useRaceStore } from '../stores/useRaceStore';
-import { useSettingsStore } from '../stores/useSettingsStore';
+import { useSettingsStore, type CameraMode } from '../stores/useSettingsStore';
+
+const SPECTATOR_CAMERAS: { id: ReplayCameraMode; label: string }[] = [
+  { id: 'chase', label: 'Chase' },
+  { id: 'low-rear', label: 'Low Rear' },
+  { id: 'side-track', label: 'Side' },
+  { id: 'roadside', label: 'Roadside' },
+  { id: 'overhead', label: 'Overhead' },
+  { id: 'orbit', label: 'Orbit' },
+  { id: 'broadcast', label: 'Broadcast' },
+];
 
 declare global {
   interface Window {
     __TURBO_RUSH__?: {
       phase: string;
+      weather: WeatherType;
+      isSpectating: boolean;
       localState: {
         x: number;
         y: number;
@@ -38,10 +63,15 @@ declare global {
         gradePct: number;
         progressPct: number;
         drifting: boolean;
+        slipstream: number;
+        inGutter: boolean;
       } | null;
       remotes: { id: string; x: number; y: number; z: number }[];
       results: unknown;
       cameraSamples?: { dt: number; speed: number; dist: number; fov: number; camY: number }[];
+      openPhotoMode?: () => void;
+      setCamera?: (mode: CameraMode) => void;
+      saveReplayNow?: () => void;
     };
   }
 }
@@ -50,7 +80,9 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const raceMode = useAppStore((s) => s.raceMode);
   const activeTrackId = useAppStore((s) => s.activeTrackId);
   const activeTimeOfDay = useAppStore((s) => s.activeTimeOfDay);
+  const activeWeather = useAppStore((s) => s.activeWeather);
   const activeHandlingMode = useAppStore((s) => s.activeHandlingMode);
+  const activeCollisionMode = useAppStore((s) => s.activeCollisionMode);
   const activeLaps = useAppStore((s) => s.activeLaps);
   const soloTrackId = useAppStore((s) => s.soloTrackId);
   const soloLaps = useAppStore((s) => s.soloLaps);
@@ -59,33 +91,113 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const vehicleId = useAppStore((s) => s.vehicleId);
   const color = useAppStore((s) => s.color);
   const vinyl = useAppStore((s) => s.vinyl);
+  const wheelStyle = useAppStore((s) => s.wheelStyle);
+  const spoilerStyle = useAppStore((s) => s.spoilerStyle);
+  const headlightTint = useAppStore((s) => s.headlightTint);
   const room = useAppStore((s) => s.room);
   const playerId = useAppStore((s) => s.playerId);
+  const playerRole = useAppStore((s) => s.playerRole);
+  const systemNotice = useAppStore((s) => s.systemNotice);
   const setScreen = useAppStore((s) => s.setScreen);
   const setRaceResults = useAppStore((s) => s.setRaceResults);
+  const setLastReplay = useAppStore((s) => s.setLastReplay);
 
   const soloTimeOfDay = useSettingsStore((s) => s.timeOfDay);
+  const soloWeather = useSettingsStore((s) => s.weather);
   const soloHandlingMode = useSettingsStore((s) => s.handlingMode);
   const paused = useRaceStore((s) => s.paused);
+  const finished = useRaceStore((s) => s.finished);
   const setPaused = useRaceStore((s) => s.setPaused);
   const resetHud = useRaceStore((s) => s.resetHud);
   const updateHud = useRaceStore((s) => s.updateHud);
 
-  const [perf, setPerf] = useState({ fps: 0, drawCalls: 0, triangles: 0 });
-  const controllerRef = useRef<GameController | null>(null);
+  const isSpectating = raceMode === 'multiplayer' && playerRole === 'spectator';
+
+  const queryParams = useMemo(() => {
+    if (!isTestHooksEnabled()) return null;
+    try {
+      return new URLSearchParams(window.location.search);
+    } catch {
+      return null;
+    }
+  }, []);
+
+  const queryWeatherRaw = queryParams?.get('weather') ?? null;
+  const effectiveWeather: WeatherType =
+    raceMode === 'multiplayer'
+      ? activeWeather
+      : isWeatherType(queryWeatherRaw)
+        ? queryWeatherRaw
+        : soloWeather;
   const timeOfDay = raceMode === 'multiplayer' ? activeTimeOfDay : soloTimeOfDay;
   const handlingMode = raceMode === 'multiplayer' ? activeHandlingMode : soloHandlingMode;
+
+  const [perf, setPerf] = useState({ fps: 0, drawCalls: 0, triangles: 0 });
+  const [photoConfig, setPhotoConfig] = useState<PhotoModeConfig>(DEFAULT_PHOTO_MODE_CONFIG);
+  const [quickChatOpen, setQuickChatOpen] = useState(false);
+  const [spectatorTargetId, setSpectatorTargetId] = useState<string | null>(null);
+  const [spectatorCamera, setSpectatorCamera] = useState<ReplayCameraMode>('broadcast');
+  const [photoNotice, setPhotoNotice] = useState<string | null>(null);
+
+  const controllerRef = useRef<GameController | null>(null);
+  const spectatorTargetRef = useRef<string | null>(null);
+  spectatorTargetRef.current = spectatorTargetId;
+
+  const canUsePhotoMode = raceMode === 'solo' || isSpectating || finished;
+  const canUsePhotoModeRef = useRef(canUsePhotoMode);
+  canUsePhotoModeRef.current = canUsePhotoMode;
+
+  const togglePhotoMode = () => {
+    setPhotoConfig((prev) => {
+      if (prev.active) {
+        if (raceMode === 'solo') controllerRef.current?.setPaused?.(false);
+        return { ...prev, active: false };
+      }
+      if (!canUsePhotoModeRef.current) {
+        setPhotoNotice('Photo Mode is available in Solo, Spectator, Replay, or after finishing.');
+        window.setTimeout(() => setPhotoNotice(null), 2600);
+        return prev;
+      }
+      if (raceMode === 'solo') controllerRef.current?.setPaused?.(true);
+      return { ...DEFAULT_PHOTO_MODE_CONFIG, active: true };
+    });
+  };
 
   const input = useMemo(
     () =>
       new KeyboardInput({
         onReset: () => controllerRef.current?.requestReset(),
-        onCameraCycle: () => useSettingsStore.getState().cycleCameraMode(),
-        onEscape: () => useRaceStore.getState().setPaused(!useRaceStore.getState().paused),
+        onCameraCycle: () => {
+          if (isSpectating) {
+            setSpectatorCamera((cur) => {
+              const idx = SPECTATOR_CAMERAS.findIndex((c) => c.id === cur);
+              return SPECTATOR_CAMERAS[(idx + 1) % SPECTATOR_CAMERAS.length].id;
+            });
+          } else {
+            useSettingsStore.getState().cycleCameraMode();
+          }
+        },
+        onPhotoModeToggle: () => togglePhotoMode(),
+        onQuickChatToggle: () => {
+          if (raceMode === 'multiplayer') setQuickChatOpen((v) => !v);
+        },
+        onEscape: () => {
+          setPhotoConfig((prev) => {
+            if (prev.active) {
+              if (raceMode === 'solo') controllerRef.current?.setPaused?.(false);
+              return { ...prev, active: false };
+            }
+            const next = !useRaceStore.getState().paused;
+            useRaceStore.getState().setPaused(next);
+            if (raceMode === 'solo') controllerRef.current?.setPaused?.(next);
+            return prev;
+          });
+        },
         onDevToggle: () => useSettingsStore.getState().toggleDevOverlay(),
         onPhysicsDebugToggle: () => useSettingsStore.getState().togglePhysicsDebug(),
       }),
-    [],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isSpectating, raceMode],
   );
 
   const controller = useMemo<GameController>(() => {
@@ -95,36 +207,48 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         clockSync,
         room,
         localPlayerId: playerId,
+        isSpectating,
         trackId: activeTrackId,
+        timeOfDay: activeTimeOfDay,
+        weather: activeWeather,
+        collisionMode: activeCollisionMode,
         handlingMode: activeHandlingMode,
         laps: activeLaps,
+        initialStarted: room.phase === 'racing' || room.phase === 'finishing',
         input,
         onCountdownBeep: (label) => soundEngine.playCountdown(label),
         onEvent: (ev) => {
-          if (ev.playerId !== playerId) return;
+          if (isSpectating || ev.playerId !== playerId) return;
           if (ev.type === 'checkpoint') soundEngine.playCheckpoint();
           if (ev.type === 'lap') soundEngine.playLap();
           if (ev.type === 'boost') soundEngine.playBoost();
         },
         onResults: (results) => {
+          const rep = controllerRef.current?.getReplay?.();
+          if (rep && rep.frames.length > 0) setLastReplay(rep);
           setRaceResults(results);
           setScreen('results');
         },
       });
     }
-    const queryTrackRaw = isTestHooksEnabled()
-      ? new URLSearchParams(window.location.search).get('track')
-      : null;
+
+    const queryTrackRaw = queryParams?.get('track') ?? null;
     const chosenSoloTrack: TrackId = isTrackId(queryTrackRaw) ? queryTrackRaw : soloTrackId;
 
     return new LocalGameController({
       trackId: chosenSoloTrack,
+      timeOfDay: soloTimeOfDay,
+      weather: effectiveWeather,
+      collisionMode: 'full',
       handlingMode: soloHandlingMode,
       laps: soloLaps,
       playerNickname: nickname || 'Driver',
       playerVehicleId: vehicleId,
       playerColor: color,
       playerVinyl: vinyl,
+      playerWheelStyle: wheelStyle,
+      playerSpoilerStyle: spoilerStyle,
+      playerHeadlightTint: headlightTint,
       botCount: soloBotCount,
       input,
       onCountdownBeep: (label) => soundEngine.playCountdown(label),
@@ -135,6 +259,8 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         if (ev.type === 'boost') soundEngine.playBoost();
       },
       onFinished: (results) => {
+        const rep = controllerRef.current?.getReplay?.();
+        if (rep && rep.frames.length > 0) setLastReplay(rep);
         setRaceResults(results);
         setScreen('results');
       },
@@ -143,51 +269,84 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   }, []);
 
   useEffect(() => {
+    const queryCam = queryParams?.get('camera') as CameraMode | null;
+    if (queryCam && ['chase', 'cockpit', 'hood', 'cinematic'].includes(queryCam)) {
+      useSettingsStore.getState().setCameraMode(queryCam);
+    }
+
     controllerRef.current = controller;
     resetHud();
     input.attach();
     controller.start();
-    soundEngine.startEngine();
+    const initialCar = controller.getLocalRenderCar();
+    soundEngine.startEngine(initialCar?.vehicleId ?? vehicleId);
 
     const hudInterval = window.setInterval(() => {
-      const hud = controller.getHudState();
+      const targetId = isSpectating ? spectatorTargetRef.current ?? undefined : undefined;
+      const hud = controller.getHudState(targetId);
       updateHud(hud);
 
-      const local = controller.getLocalRenderCar();
-      if (local) {
+      const cars = controller.getRenderCars();
+      const followed =
+        (targetId ? cars.find((c) => c.id === targetId) : undefined) ??
+        controller.getLocalRenderCar();
+
+      if (followed) {
+        let nearestDist = 999;
+        for (const other of cars) {
+          if (other.id === followed.id) continue;
+          const d = Math.hypot(
+            other.state.x - followed.state.x,
+            other.state.y - followed.state.y,
+            other.state.z - followed.state.z,
+          );
+          if (d < nearestDist) nearestDist = d;
+        }
         soundEngine.updateEngine(
-          Math.hypot(local.state.vx, local.state.vz),
-          local.state.boostTimer > 0,
-          local.state.rpm,
-          local.state.gear,
-          local.state.drifting,
-          local.state.driftFactor,
+          Math.hypot(followed.state.vx, followed.state.vz),
+          followed.state.boostTimer > 0,
+          followed.state.rpm,
+          followed.state.gear,
+          followed.state.drifting,
+          followed.state.driftFactor,
+          followed.state.inGutter,
+          controller.weather,
+          nearestDist,
         );
       }
 
       if (isTestHooksEnabled()) {
-        const all = controller.getRenderCars();
         const prevSamples = window.__TURBO_RUSH__?.cameraSamples ?? [];
         window.__TURBO_RUSH__ = {
           phase: hud.phaseLabel ?? 'unknown',
-          localState: local
+          weather: controller.weather,
+          isSpectating,
+          localState: followed
             ? {
-                x: local.state.x,
-                y: local.state.y,
-                z: local.state.z,
-                yaw: local.state.yaw,
-                pitch: local.state.pitch,
-                speed: Math.hypot(local.state.vx, local.state.vz),
-                gradePct: Number((local.state.slopeGradient * 100).toFixed(1)),
-                progressPct: local.progress.progressPct,
-                drifting: local.state.drifting,
+                x: followed.state.x,
+                y: followed.state.y,
+                z: followed.state.z,
+                yaw: followed.state.yaw,
+                pitch: followed.state.pitch,
+                speed: Math.hypot(followed.state.vx, followed.state.vz),
+                gradePct: Number((followed.state.slopeGradient * 100).toFixed(1)),
+                progressPct: followed.progress.progressPct,
+                drifting: followed.state.drifting,
+                slipstream: followed.state.slipstream,
+                inGutter: followed.state.inGutter,
               }
             : null,
-          remotes: all
-            .filter((c) => !c.isLocal)
+          remotes: cars
+            .filter((c) => c.id !== followed?.id)
             .map((c) => ({ id: c.id, x: c.state.x, y: c.state.y, z: c.state.z })),
           results: controller.getResults(),
           cameraSamples: prevSamples,
+          openPhotoMode: () => togglePhotoMode(),
+          setCamera: (mode) => useSettingsStore.getState().setCameraMode(mode),
+          saveReplayNow: () => {
+            const rep = controller.getReplay?.();
+            if (rep && rep.frames.length > 0) setLastReplay(rep);
+          },
         };
       }
     }, 100);
@@ -195,19 +354,26 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
     return () => {
       window.clearInterval(hudInterval);
       input.detach();
+      const rep = controller.getReplay?.();
+      if (rep && rep.frames.length > 4) {
+        setLastReplay(rep);
+      }
       controller.dispose();
       soundEngine.stopEngine();
       if (isTestHooksEnabled()) {
         delete window.__TURBO_RUSH__;
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller, input, resetHud, updateHud]);
 
   const handleLeave = () => {
     setPaused(false);
+    controller.setPaused?.(false);
     if (raceMode === 'multiplayer') {
       getSocket().emit('room:leave', () => {
         useAppStore.getState().setRoom(null);
+        useAppStore.getState().setPlayerRole('racer');
         setScreen('menu');
       });
     } else {
@@ -215,50 +381,154 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
     }
   };
 
+  const renderCars = controller.getRenderCars();
+  const activeSpectatorCar =
+    (spectatorTargetId ? renderCars.find((c) => c.id === spectatorTargetId) : undefined) ??
+    renderCars[0];
+
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#15171B]">
       <GameCanvas
         controller={controller}
         timeOfDay={timeOfDay}
+        weather={effectiveWeather}
+        followCarId={isSpectating ? activeSpectatorCar?.id ?? null : null}
+        cinematicCamera={isSpectating ? spectatorCamera : null}
+        photoConfig={photoConfig}
         onPerfSample={(fps, drawCalls, triangles) =>
           setPerf({ fps, drawCalls, triangles })
         }
       />
 
-      {/* Retro Motorsport HUD Overlay */}
-      <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-4 md:p-5">
-        <div className="flex items-start justify-between gap-4">
-          <PositionLap />
-          <CheckpointArrow />
-          <div className="flex flex-col items-end gap-2">
-            <RaceTimer />
-            {raceMode === 'multiplayer' && <ConnectionBadge compact />}
+      {/* Standard Racing HUD (hidden during Photo Mode) */}
+      {!photoConfig.active && (
+        <div className="pointer-events-none absolute inset-0 z-20 flex flex-col justify-between p-4 md:p-5">
+          <div className="flex items-start justify-between gap-4">
+            <PositionLap weather={effectiveWeather} />
+            {isSpectating ? (
+              <div
+                className="pointer-events-auto z-30 flex max-w-3xl flex-wrap items-center justify-center gap-1.5 rounded-sm border border-sky-400/50 bg-[#15171B]/95 px-3 py-1.5 text-xs shadow-lg"
+                data-testid="spectator-hud"
+              >
+                <span className="font-display rounded-sm bg-sky-500 px-2 py-0.5 text-[10px] font-bold uppercase text-[#0F1115]">
+                  SPECTATOR
+                </span>
+                <div className="flex flex-wrap items-center gap-1">
+                  {renderCars.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      data-testid={`spectate-car-${c.id}`}
+                      onClick={() => setSpectatorTargetId(c.id)}
+                      className={`cursor-pointer rounded-sm border px-2 py-0.5 text-[11px] font-semibold ${
+                        activeSpectatorCar?.id === c.id
+                          ? 'border-[#E9AA54] bg-[#E9AA54] text-[#15171B]'
+                          : 'border-[#F4F0E8]/20 bg-[#0F1115] text-[#F4F0E8]/80'
+                      }`}
+                    >
+                      P{c.place} {c.nickname}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-[#F4F0E8]/30">|</span>
+                <div className="flex flex-wrap items-center gap-1">
+                  {SPECTATOR_CAMERAS.map((cam) => (
+                    <button
+                      key={cam.id}
+                      type="button"
+                      data-testid={`spectate-cam-${cam.id}`}
+                      onClick={() => setSpectatorCamera(cam.id)}
+                      className={`font-display cursor-pointer rounded-sm border px-1.5 py-0.5 text-[10px] uppercase ${
+                        spectatorCamera === cam.id
+                          ? 'border-[#D92C32] bg-[#D92C32] font-bold text-[#F4F0E8]'
+                          : 'border-[#F4F0E8]/20 bg-[#0F1115] text-[#F4F0E8]/75'
+                      }`}
+                    >
+                      {cam.label}
+                    </button>
+                  ))}
+                </div>
+                <Button size="sm" variant="secondary" onClick={togglePhotoMode}>
+                  Photo
+                </Button>
+                <Button
+                  size="sm"
+                  variant="danger"
+                  onClick={handleLeave}
+                  data-testid="spectator-exit-btn"
+                >
+                  Exit
+                </Button>
+              </div>
+            ) : (
+              <CheckpointArrow />
+            )}
+            <div className="flex flex-col items-end gap-2">
+              <RaceTimer />
+              {raceMode === 'multiplayer' && <ConnectionBadge compact />}
+            </div>
+          </div>
+
+          {systemNotice && (
+            <div className="mx-auto rounded-sm border border-[#E9AA54]/55 bg-[#15171B]/90 px-4 py-1.5 text-xs font-semibold text-[#E9AA54]">
+              {systemNotice}
+            </div>
+          )}
+
+          {photoNotice && (
+            <div className="mx-auto rounded-sm border border-[#D92C32]/60 bg-[#15171B]/90 px-4 py-1.5 text-xs text-[#FCA5A5]">
+              {photoNotice}
+            </div>
+          )}
+
+          <div className="flex items-end justify-between gap-4">
+            <div className="flex flex-col gap-2">
+              {raceMode === 'multiplayer' && (
+                <QuickChat
+                  compact
+                  open={quickChatOpen}
+                  onClose={() => setQuickChatOpen(false)}
+                />
+              )}
+              <Minimap track={controller.track} />
+              <NearbyPlayers />
+            </div>
+
+            <div className="flex flex-col items-end gap-2.5">
+              {!isSpectating && <NitroMeter />}
+              <Speedometer />
+            </div>
           </div>
         </div>
+      )}
 
-        <div className="flex items-end justify-between gap-4">
-          <div className="flex flex-col gap-2">
-            <Minimap track={controller.track} />
-            <NearbyPlayers />
-          </div>
+      {photoConfig.active && (
+        <PhotoModeOverlay
+          config={photoConfig}
+          allowTimeOverride={raceMode === 'solo'}
+          onChange={setPhotoConfig}
+          onExit={togglePhotoMode}
+        />
+      )}
 
-          <div className="flex flex-col items-end gap-2.5">
-            <NitroMeter />
-            <Speedometer />
-          </div>
-        </div>
-      </div>
+      {!photoConfig.active && <Countdown />}
+      {!photoConfig.active && (
+        <DevOverlay fps={perf.fps} drawCalls={perf.drawCalls} triangles={perf.triangles} />
+      )}
+      {!photoConfig.active && (
+        <PhysicsDebugOverlay handlingMode={handlingMode} weather={effectiveWeather} />
+      )}
 
-      <Countdown />
-      <DevOverlay fps={perf.fps} drawCalls={perf.drawCalls} triangles={perf.triangles} />
-      <PhysicsDebugOverlay handlingMode={handlingMode} />
-
-      {paused && (
+      {paused && !photoConfig.active && (
         <PauseMenu
-          onResume={() => setPaused(false)}
+          onResume={() => {
+            setPaused(false);
+            controller.setPaused?.(false);
+          }}
           onReset={() => {
             controller.requestReset();
             setPaused(false);
+            controller.setPaused?.(false);
           }}
           onLeave={handleLeave}
         />

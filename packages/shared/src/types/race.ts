@@ -31,6 +31,9 @@ export interface CarState {
   driftFactor: number; // 0..1 continuous drift intensity
   handbrakeActive: boolean;
   stabilizationApplied: number; // diagnostic stabilization torque/factor
+  slipstream: number; // 0..1 smooth aerodynamic drafting intensity
+  inGutter: boolean; // true while actively hooked inside a designated roadside gutter zone
+  gutterFactor: number; // 0..1 smooth gutter stability transition
   trackIndex: number;
 }
 

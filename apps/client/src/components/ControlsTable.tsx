@@ -6,7 +6,9 @@ const CONTROLS = [
   ['Space', 'Handbrake / Drift'],
   ['Shift', 'Turbo Boost'],
   ['R', 'Reset Car'],
-  ['C', 'Cycle Camera'],
+  ['C', 'Cycle Camera (incl. Cockpit)'],
+  ['P', 'Photo Mode'],
+  ['T', 'Quick Chat (MP)'],
   ['Esc', 'Pause / Settings'],
   ['F3', 'Telemetry Overlay'],
 ] as const;

@@ -2,24 +2,28 @@ import { useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Stars } from '@react-three/drei';
 import { PerspectiveCamera, type Group } from 'three';
-import type { TimeOfDay } from '@turbo-rush/shared';
+import type { TimeOfDay, WeatherType } from '@turbo-rush/shared';
 import type { GameController, RenderCarState } from '../systems/GameController';
+import type { ReplayCameraMode } from '../replay/replayTypes';
 import { isTestHooksEnabled } from '../systems/input';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { TrackMesh } from '../tracks/TrackMesh';
 import { Barriers } from '../tracks/Barriers';
 import { Gates } from '../tracks/Gates';
 import { BoostPads } from '../tracks/BoostPads';
+import { GutterChannels } from '../tracks/GutterChannels';
 import { RoadsideDetails } from '../tracks/RoadsideDetails';
 import { Forest } from '../tracks/Forest';
 import { CarVisual } from '../vehicles/CarModel';
-import { useCameraUpdater } from '../cameras/CameraRig';
+import { CockpitInterior } from '../vehicles/CockpitInterior';
+import { useCameraUpdater, type PhotoModeConfig } from '../cameras/CameraRig';
 import type { VisualVehicleTransform } from '../cameras/chaseCameraSolver';
 import { Effects } from './Effects';
 import { SpeedLines } from './SpeedLines';
 import { TireSmoke } from './TireSmoke';
 import { SkidMarks } from './SkidMarks';
 import { PhysicsVectors } from './PhysicsVectors';
+import { WeatherSystem } from './WeatherSystem';
 import { RapierProps } from '../physics/RapierProps';
 
 const ATMOSPHERE: Record<
@@ -86,28 +90,59 @@ const ATMOSPHERE: Record<
 function CarsAndCameraLayer({
   controller,
   timeOfDay,
+  followCarId,
+  cinematicCamera,
+  photoConfig,
 }: {
   controller: GameController;
   timeOfDay: TimeOfDay;
+  followCarId?: string | null;
+  cinematicCamera?: ReplayCameraMode | null;
+  photoConfig?: PhotoModeConfig | null;
 }) {
   const carRefs = useRef<Map<string, Group>>(new Map());
-  const smoothOrientRefs = useRef<Map<string, { pitch: number; roll: number; x: number; y: number; z: number }>>(new Map());
+  const exteriorRefs = useRef<Map<string, Group>>(new Map());
+  const smoothOrientRefs = useRef<
+    Map<string, { pitch: number; roll: number; x: number; y: number; z: number }>
+  >(new Map());
   const localVisualRef = useRef<VisualVehicleTransform | null>(null);
   const cars = controller.getRenderCars();
   const preset = useSettingsStore((s) => s.graphicsPreset);
   const toonOutlines = useSettingsStore((s) => s.toonOutlines);
   const headlightQuality = useSettingsStore((s) => s.headlightQuality);
+  const cameraMode = useSettingsStore((s) => s.cameraMode);
   const cameraUpdater = useCameraUpdater(controller);
 
-  useFrame(({ clock, camera }, delta) => {
+  const followedCar =
+    (followCarId ? cars.find((c) => c.id === followCarId) : undefined) ??
+    controller.getLocalRenderCar() ??
+    cars[0];
+  const cockpitEnabled =
+    cameraMode === 'cockpit' && !cinematicCamera && !photoConfig?.active;
+
+  useFrame(({ clock, camera, gl }, delta) => {
     const dt = Math.min(delta, 0.1);
+
+    // Apply photo-mode exposure live without recreating renderer
+    const desiredExp = photoConfig?.active ? photoConfig.exposure : 1.0;
+    if (Math.abs(gl.toneMappingExposure - desiredExp) > 0.005) {
+      gl.toneMappingExposure = desiredExp;
+    }
+
     // 1. Advance sub-tick visual interpolation & smooth reconciliation decay
     controller.updateRender(dt);
 
     // 2. Apply interpolated 3D visual root transforms + smooth surface pitch/roll alignment FIRST
     const orientAlpha = 1 - Math.exp(-dt * 14);
-    let localTransform: VisualVehicleTransform | null = null;
-    for (const c of controller.getRenderCars()) {
+    const liveCars = controller.getRenderCars();
+    const targetId =
+      followCarId ??
+      controller.getLocalRenderCar()?.id ??
+      liveCars[0]?.id ??
+      null;
+
+    let targetTransform: VisualVehicleTransform | null = null;
+    for (const c of liveCars) {
       const grp = carRefs.current.get(c.id);
       let orient = smoothOrientRefs.current.get(c.id);
       const jumped =
@@ -135,8 +170,16 @@ function CarsAndCameraLayer({
         grp.rotation.order = 'YXZ';
         grp.rotation.set(-orient.pitch, c.state.yaw, -orient.roll);
       }
-      if (c.isLocal) {
-        localTransform = {
+      const extGrp = exteriorRefs.current.get(c.id);
+      if (extGrp) {
+        const hideExterior =
+          cockpitEnabled &&
+          c.id === targetId &&
+          (controller.getCountdownProgress?.() ?? null) === null;
+        extGrp.visible = !hideExterior;
+      }
+      if (c.id === targetId) {
+        targetTransform = {
           x: grp ? grp.position.x : c.state.x,
           y: grp ? grp.position.y : c.state.y,
           z: grp ? grp.position.z : c.state.z,
@@ -154,22 +197,26 @@ function CarsAndCameraLayer({
         };
       }
     }
-    localVisualRef.current = localTransform;
+    localVisualRef.current = targetTransform;
 
-    // 3. Update chase camera strictly AFTER visual vehicle transforms are committed
-    cameraUpdater.update(clock.elapsedTime, delta, localVisualRef.current);
+    // 3. Update active camera strictly AFTER visual vehicle transforms are committed
+    cameraUpdater.update(clock.elapsedTime, delta, localVisualRef.current, {
+      cinematicCamera,
+      photoConfig,
+    });
 
-    // Dev/test-only per-frame camera telemetry for automated smoothness verification
-    if (isTestHooksEnabled() && localTransform && window.__TURBO_RUSH__) {
+    // Dev/test-only per-frame driving camera telemetry (excludes pre-race intro cuts)
+    const inIntro = (controller.getCountdownProgress?.() ?? null) !== null;
+    if (isTestHooksEnabled() && targetTransform && window.__TURBO_RUSH__ && !inIntro) {
       const dist = Math.hypot(
-        camera.position.x - localTransform.x,
-        camera.position.z - localTransform.z,
+        camera.position.x - targetTransform.x,
+        camera.position.z - targetTransform.z,
       );
       const fov = camera instanceof PerspectiveCamera ? camera.fov : 68;
       const samples = (window.__TURBO_RUSH__.cameraSamples ??= []);
       samples.push({
         dt: delta,
-        speed: Math.hypot(localTransform.vx, localTransform.vz),
+        speed: Math.hypot(targetTransform.vx, targetTransform.vz),
         dist,
         fov,
         camY: camera.position.y,
@@ -190,26 +237,44 @@ function CarsAndCameraLayer({
             else carRefs.current.delete(car.id);
           }}
         >
-          <CarVisual
+          <group
+            ref={(el) => {
+              if (el) exteriorRefs.current.set(car.id, el);
+              else exteriorRefs.current.delete(car.id);
+            }}
+          >
+            <CarVisual
+              vehicleId={car.vehicleId}
+              color={car.color}
+              vinyl={car.vinyl}
+              wheelStyle={car.wheelStyle}
+              spoilerStyle={car.spoilerStyle}
+              headlightTint={car.headlightTint}
+              nickname={car.nickname}
+              showTag={car.id !== followedCar?.id && preset !== 'low' && !photoConfig?.active}
+              isLocal={car.id === followedCar?.id}
+              timeOfDay={timeOfDay}
+              outlinesEnabled={toonOutlines}
+              headlightQuality={headlightQuality}
+              hideForCockpit={false}
+              getLiveState={() => {
+                const live = controller.getRenderCars().find((r) => r.id === car.id);
+                return live
+                  ? {
+                      state: live.state,
+                      steerAngle: live.steerAngle,
+                      wheelSpin: live.wheelSpin,
+                    }
+                  : null;
+              }}
+            />
+          </group>
+          <CockpitInterior
+            controller={controller}
             vehicleId={car.vehicleId}
             color={car.color}
-            vinyl={car.vinyl}
-            nickname={car.nickname}
-            showTag={!car.isLocal && preset !== 'low'}
-            isLocal={car.isLocal}
-            timeOfDay={timeOfDay}
-            outlinesEnabled={toonOutlines}
-            headlightQuality={headlightQuality}
-            getLiveState={() => {
-              const live = controller.getRenderCars().find((r) => r.id === car.id);
-              return live
-                ? {
-                    state: live.state,
-                    steerAngle: live.steerAngle,
-                    wheelSpin: live.wheelSpin,
-                  }
-                : null;
-            }}
+            cockpitEnabled={cockpitEnabled}
+            isLocalCar={car.id === followedCar?.id}
           />
         </group>
       ))}
@@ -220,10 +285,18 @@ function CarsAndCameraLayer({
 export function GameCanvas({
   controller,
   timeOfDay = 'midnight',
+  weather,
+  followCarId,
+  cinematicCamera,
+  photoConfig,
   onPerfSample,
 }: {
   controller: GameController;
   timeOfDay?: TimeOfDay;
+  weather?: WeatherType;
+  followCarId?: string | null;
+  cinematicCamera?: ReplayCameraMode | null;
+  photoConfig?: PhotoModeConfig | null;
   onPerfSample?: (fps: number, drawCalls: number, triangles: number) => void;
 }) {
   const preset = useSettingsStore((s) => s.graphicsPreset);
@@ -231,6 +304,13 @@ export function GameCanvas({
   const fogEnabled = useSettingsStore((s) => s.fogEnabled);
   const particlesEnabled = useSettingsStore((s) => s.particlesEnabled);
   const vegetationDensity = useSettingsStore((s) => s.vegetationDensity);
+
+  const effectiveTime: TimeOfDay =
+    photoConfig?.active && photoConfig.timeOfDayOverride
+      ? photoConfig.timeOfDayOverride
+      : timeOfDay;
+  const effectiveWeather: WeatherType = weather ?? controller.weather ?? 'clear';
+  const showVfx = photoConfig?.active ? photoConfig.showVfx : true;
 
   const skyAnchor = useMemo(() => {
     const samples = controller.track.samples;
@@ -246,7 +326,31 @@ export function GameCanvas({
     return { cx: sumX / n, cz: sumZ / n, maxY };
   }, [controller.track]);
 
-  const atmo = ATMOSPHERE[timeOfDay];
+  const atmo = ATMOSPHERE[effectiveTime];
+
+  // Weather-adjusted fog visibility (mountain fog stays atmospheric yet drivable)
+  let fogNear = atmo.fogNear;
+  let fogFar = atmo.fogFar;
+  let fogColor = atmo.fogColor;
+  let skyColor = atmo.sky;
+  if (effectiveWeather === 'fog') {
+    fogNear = 18;
+    fogFar = 165;
+    fogColor = effectiveTime === 'overcast' ? '#8B98A2' : '#263447';
+    skyColor = fogColor;
+  } else if (effectiveWeather === 'heavy-rain') {
+    fogNear = 48;
+    fogFar = 320;
+    fogColor = effectiveTime === 'overcast' ? '#4F5C66' : '#101A2B';
+  } else if (effectiveWeather === 'light-rain') {
+    fogNear = 82;
+    fogFar = 470;
+  } else if (effectiveWeather === 'snow') {
+    fogNear = 58;
+    fogFar = 380;
+    fogColor = effectiveTime === 'overcast' ? '#92A2B2' : '#1D293E';
+  }
+
   const dpr: [number, number] =
     preset === 'low' ? [1, 1] : preset === 'medium' ? [1, 1.35] : preset === 'high' ? [1, 1.75] : [1, 2];
 
@@ -258,23 +362,26 @@ export function GameCanvas({
       gl={{
         antialias: preset !== 'low',
         powerPreference: 'high-performance',
+        preserveDrawingBuffer: true,
       }}
-      camera={{ fov: 68, near: 0.4, far: 2600, position: [0, 5, -12] }}
+      camera={{ fov: 68, near: 0.15, far: 2600, position: [0, 5, -12] }}
       className="h-full w-full outline-none"
     >
-      <color attach="background" args={[atmo.sky]} />
-      {fogEnabled && <fog attach="fog" args={[atmo.fogColor, atmo.fogNear, atmo.fogFar]} />}
+      <color attach="background" args={[skyColor]} />
+      {(fogEnabled || effectiveWeather === 'fog') && (
+        <fog attach="fog" args={[fogColor, fogNear, fogFar]} />
+      )}
 
       <hemisphereLight args={[atmo.hemiSky, atmo.hemiGround, atmo.hemiInt]} />
       <directionalLight
         position={[skyAnchor.cx + 220, skyAnchor.maxY + 260, skyAnchor.cz + 140]}
-        intensity={atmo.dirInt}
+        intensity={effectiveWeather === 'heavy-rain' ? atmo.dirInt * 0.72 : atmo.dirInt}
         color={atmo.dirColor}
         castShadow={shadowsEnabled}
       />
       <ambientLight intensity={atmo.ambInt} />
 
-      {atmo.showStars && (
+      {atmo.showStars && effectiveWeather === 'clear' && (
         <group position={[skyAnchor.cx, skyAnchor.maxY + 80, skyAnchor.cz]}>
           <Stars
             radius={1150}
@@ -286,34 +393,41 @@ export function GameCanvas({
         </group>
       )}
 
-      {/* Full moon hanging high above the mountain summit at midnight */}
-      {atmo.showMoon && (
+      {atmo.showMoon && effectiveWeather !== 'fog' && effectiveWeather !== 'heavy-rain' && (
         <mesh position={[skyAnchor.cx + 420, skyAnchor.maxY + 340, skyAnchor.cz - 780]}>
           <sphereGeometry args={[36, 18, 18]} />
           <meshBasicMaterial color="#F7F1DF" toneMapped={false} />
         </mesh>
       )}
 
-      <TrackMesh track={controller.track} timeOfDay={timeOfDay} />
+      <TrackMesh track={controller.track} timeOfDay={effectiveTime} weather={effectiveWeather} />
+      <GutterChannels track={controller.track} />
       <Barriers track={controller.track} />
       <Gates
         track={controller.track}
         getNextCheckpoint={() => controller.getLocalRenderCar()?.progress.nextCheckpoint ?? 0}
       />
       <BoostPads track={controller.track} />
-      <RoadsideDetails track={controller.track} timeOfDay={timeOfDay} />
+      <RoadsideDetails track={controller.track} timeOfDay={effectiveTime} />
       <Forest
         track={controller.track}
         preset={preset}
-        timeOfDay={timeOfDay}
+        timeOfDay={effectiveTime}
         densityMultiplier={vegetationDensity}
       />
       {preset !== 'low' && <RapierProps controller={controller} />}
-      <CarsAndCameraLayer controller={controller} timeOfDay={timeOfDay} />
+      <CarsAndCameraLayer
+        controller={controller}
+        timeOfDay={effectiveTime}
+        followCarId={followCarId}
+        cinematicCamera={cinematicCamera}
+        photoConfig={photoConfig}
+      />
       <PhysicsVectors controller={controller} />
-      <SkidMarks controller={controller} enabled={particlesEnabled} />
-      <TireSmoke controller={controller} preset={preset} enabled={particlesEnabled} />
-      <SpeedLines controller={controller} />
+      <SkidMarks controller={controller} enabled={particlesEnabled && showVfx} />
+      <TireSmoke controller={controller} preset={preset} enabled={particlesEnabled && showVfx} />
+      {showVfx && <WeatherSystem weather={effectiveWeather} preset={preset} />}
+      {showVfx && <SpeedLines controller={controller} />}
       <Effects controller={controller} onPerfSample={onPerfSample} />
     </Canvas>
   );

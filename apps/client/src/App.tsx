@@ -1,5 +1,12 @@
 import { useEffect, useMemo } from 'react';
-import type { RaceLoadPayload, RoomState } from '@turbo-rush/shared';
+import {
+  extractInviteCodeFromSearch,
+  type HostMigratedPayload,
+  type QuickChatBroadcast,
+  type RaceLoadPayload,
+  type RoomState,
+  type VoteState,
+} from '@turbo-rush/shared';
 import { ClockSync } from './game/networking/clockSync';
 import { getSocket } from './game/networking/socket';
 import { soundEngine } from './game/systems/audio';
@@ -10,6 +17,7 @@ import { Lobby } from './pages/Lobby';
 import { MainMenu } from './pages/MainMenu';
 import { MultiplayerMenu } from './pages/MultiplayerMenu';
 import { RacePage } from './pages/RacePage';
+import { ReplayPage } from './pages/ReplayPage';
 import { Results } from './pages/Results';
 import { SettingsPage } from './pages/SettingsPage';
 import { useAppStore } from './stores/useAppStore';
@@ -17,11 +25,15 @@ import { useAppStore } from './stores/useAppStore';
 export function App() {
   const screen = useAppStore((s) => s.screen);
   const setConnectionStatus = useAppStore((s) => s.setConnectionStatus);
+  const setReconnecting = useAppStore((s) => s.setReconnecting);
   const setNetMetrics = useAppStore((s) => s.setNetMetrics);
   const setRoom = useAppStore((s) => s.setRoom);
   const setScreen = useAppStore((s) => s.setScreen);
   const setActiveRaceConfig = useAppStore((s) => s.setActiveRaceConfig);
   const setRaceMode = useAppStore((s) => s.setRaceMode);
+  const setPendingInviteCode = useAppStore((s) => s.setPendingInviteCode);
+  const pushChatMessage = useAppStore((s) => s.pushChatMessage);
+  const setSystemNotice = useAppStore((s) => s.setSystemNotice);
 
   const socket = useMemo(() => getSocket(), []);
   const clockSync = useMemo(
@@ -29,18 +41,64 @@ export function App() {
     [socket, setNetMetrics],
   );
 
+  // Detect shareable ?join=CODE invitation links on initial load
+  useEffect(() => {
+    const invite = extractInviteCodeFromSearch(window.location.search);
+    if (invite) {
+      setPendingInviteCode(invite);
+      setScreen('multiplayer');
+    }
+  }, [setPendingInviteCode, setScreen]);
+
   useEffect(() => {
     const onConnect = () => {
       setConnectionStatus('connected');
       clockSync.start();
+
+      // Automatic room & race session recovery after temporary drop
+      const state = useAppStore.getState();
+      if (state.reconnecting && state.lastRoomCode && state.nickname.trim().length >= 2) {
+        socket.emit(
+          'room:join',
+          {
+            code: state.lastRoomCode,
+            nickname: state.nickname,
+            vehicleId: state.vehicleId,
+            color: state.color,
+            vinyl: state.vinyl,
+            wheelStyle: state.wheelStyle,
+            spoilerStyle: state.spoilerStyle,
+            headlightTint: state.headlightTint,
+            asSpectator: state.playerRole === 'spectator',
+          },
+          (res) => {
+            setReconnecting(false);
+            if (res.ok) {
+              setRoom(res.data.room);
+              state.setPlayerId(res.data.playerId);
+              state.setPlayerRole(res.data.role);
+              setSystemNotice('Reconnected to room!');
+              window.setTimeout(() => setSystemNotice(null), 3000);
+            }
+          },
+        );
+      } else {
+        setReconnecting(false);
+      }
     };
+
     const onDisconnect = () => {
       setConnectionStatus('disconnected');
       clockSync.stop();
+      if (useAppStore.getState().room) {
+        setReconnecting(true);
+      }
     };
+
     const onConnectError = () => {
       setConnectionStatus('error');
     };
+
     const onRoomUpdate = (room: RoomState) => {
       setRoom(room);
       const curScreen = useAppStore.getState().screen;
@@ -48,10 +106,34 @@ export function App() {
         setScreen('lobby');
       }
     };
+
     const onRaceLoad = (payload: RaceLoadPayload) => {
       setRaceMode('multiplayer');
-      setActiveRaceConfig(payload.trackId, payload.laps, payload.timeOfDay, payload.handlingMode);
+      setActiveRaceConfig(
+        payload.trackId,
+        payload.laps,
+        payload.timeOfDay,
+        payload.handlingMode,
+        payload.weather,
+        payload.collisionMode,
+      );
       setScreen('race');
+    };
+
+    const onChatMessage = (msg: QuickChatBroadcast) => {
+      pushChatMessage(msg);
+    };
+
+    const onVoteUpdate = (vote: VoteState | null) => {
+      const cur = useAppStore.getState().room;
+      if (cur) {
+        setRoom({ ...cur, vote });
+      }
+    };
+
+    const onHostMigrated = (payload: HostMigratedPayload) => {
+      setSystemNotice(`Host transferred to ${payload.newHostNickname}`);
+      window.setTimeout(() => setSystemNotice(null), 4000);
     };
 
     socket.on('connect', onConnect);
@@ -59,6 +141,9 @@ export function App() {
     socket.on('connect_error', onConnectError);
     socket.on('room:update', onRoomUpdate);
     socket.on('race:load', onRaceLoad);
+    socket.on('chat:message', onChatMessage);
+    socket.on('vote:update', onVoteUpdate);
+    socket.on('room:host-migrated', onHostMigrated);
 
     setConnectionStatus('connecting');
     socket.connect();
@@ -72,10 +157,24 @@ export function App() {
       socket.off('connect_error', onConnectError);
       socket.off('room:update', onRoomUpdate);
       socket.off('race:load', onRaceLoad);
+      socket.off('chat:message', onChatMessage);
+      socket.off('vote:update', onVoteUpdate);
+      socket.off('room:host-migrated', onHostMigrated);
       clockSync.stop();
       soundEngine.stopMusic();
     };
-  }, [socket, clockSync, setConnectionStatus, setRoom, setScreen, setActiveRaceConfig, setRaceMode]);
+  }, [
+    socket,
+    clockSync,
+    setConnectionStatus,
+    setReconnecting,
+    setRoom,
+    setScreen,
+    setActiveRaceConfig,
+    setRaceMode,
+    pushChatMessage,
+    setSystemNotice,
+  ]);
 
   switch (screen) {
     case 'menu':
@@ -96,6 +195,8 @@ export function App() {
       return <RacePage clockSync={clockSync} />;
     case 'results':
       return <Results />;
+    case 'replay':
+      return <ReplayPage />;
     default:
       return <MainMenu />;
   }

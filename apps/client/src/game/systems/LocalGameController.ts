@@ -12,26 +12,43 @@ import {
   normalizeAngle,
   type BuiltTrack,
   type CarState,
+  type CollisionMode,
   type HandlingMode,
+  type HeadlightTint,
   type RaceEvent,
   type RaceResults,
+  type SpoilerStyle,
+  type TimeOfDay,
   type TrackId,
   type VehicleColor,
   type VehicleId,
   type VinylStyle,
+  type WeatherType,
+  type WheelStyle,
 } from '@turbo-rush/shared';
 import type { MinimapDot, NearbyRacer, RaceHudState } from '../../stores/useRaceStore';
+import {
+  ReplayRecorder,
+  type RecordedReplay,
+  type ReplayCarFrame,
+} from '../replay/replayTypes';
 import type { GameController, RenderCarState } from './GameController';
 import { KeyboardInput, isAutopilotRequested } from './input';
 
 export interface LocalRaceOptions {
   trackId: TrackId;
+  timeOfDay?: TimeOfDay;
+  weather?: WeatherType;
+  collisionMode?: CollisionMode;
   handlingMode: HandlingMode;
   laps: number;
   playerNickname: string;
   playerVehicleId: VehicleId;
   playerColor: VehicleColor;
   playerVinyl: VinylStyle;
+  playerWheelStyle?: WheelStyle;
+  playerSpoilerStyle?: SpoilerStyle;
+  playerHeadlightTint?: HeadlightTint;
   botCount: number;
   input: KeyboardInput;
   onEvent?: (event: RaceEvent) => void;
@@ -45,6 +62,9 @@ interface EntrantMeta {
   vehicleId: VehicleId;
   color: string;
   vinyl: VinylStyle;
+  wheelStyle: WheelStyle;
+  spoilerStyle: SpoilerStyle;
+  headlightTint: HeadlightTint;
   isBot: boolean;
   laneOffset: number;
   wheelSpin: number;
@@ -55,6 +75,8 @@ export class LocalGameController implements GameController {
   readonly track: BuiltTrack;
   readonly localPlayerId = 'local';
   readonly laps: number;
+  readonly weather: WeatherType;
+  readonly isSpectating = false;
 
   private sim: RaceSimulation;
   private metas: EntrantMeta[] = [];
@@ -62,8 +84,12 @@ export class LocalGameController implements GameController {
   private opts: LocalRaceOptions;
   private intervalId: number | null = null;
   private startTimeMs = 0;
+  private paused = false;
+  private pausedAtMs: number | null = null;
   private seq = 0;
   private autopilot: boolean;
+  private gutterAutopilot: boolean;
+  private draftAutopilot: boolean;
   private lastCountdownLabel: string | null = null;
   private results: RaceResults | null = null;
   private finishedEmitted = false;
@@ -72,13 +98,19 @@ export class LocalGameController implements GameController {
   private currStates = new Map<string, CarState>();
   private accumulatorS = 0;
   private lastStepPerfMs = 0;
+  private recorder: ReplayRecorder;
 
   constructor(opts: LocalRaceOptions) {
     this.opts = opts;
     this.track = getTrack(opts.trackId);
     this.laps = opts.laps;
+    this.weather = opts.weather ?? 'clear';
     this.input = opts.input;
     this.autopilot = isAutopilotRequested();
+    const params =
+      typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null;
+    this.gutterAutopilot = this.autopilot && params?.get('gutter') === '1';
+    this.draftAutopilot = this.autopilot && params?.get('draft') === '1';
 
     this.metas.push({
       id: this.localPlayerId,
@@ -86,6 +118,9 @@ export class LocalGameController implements GameController {
       vehicleId: opts.playerVehicleId,
       color: opts.playerColor,
       vinyl: opts.playerVinyl,
+      wheelStyle: opts.playerWheelStyle ?? '5-spoke',
+      spoilerStyle: opts.playerSpoilerStyle ?? 'stock',
+      headlightTint: opts.playerHeadlightTint ?? 'warm',
       isBot: false,
       laneOffset: 0,
       wheelSpin: 0,
@@ -94,9 +129,14 @@ export class LocalGameController implements GameController {
 
     const botNames = ['KENJI', 'REN', 'HARUTO'];
     const botVinyls: VinylStyle[] = ['touge-club', 'racing-stripe', 'clean'];
-    const botLanes = [-3.2, 3.2, -1.6];
+    const botWheels: WheelStyle[] = ['rally-gold', 'mesh', 'deep-dish'];
+    const botSpoilers: SpoilerStyle[] = ['stock', 'gt-wing', 'ducktail'];
+    const botTints: HeadlightTint[] = ['amber-fog', 'xenon', 'warm'];
+    const botLanes = this.draftAutopilot ? [0, 3.2, -1.6] : [-3.2, 3.2, -1.6];
+    const rivalPool = VEHICLE_LIST.filter((v) => v.id !== opts.playerVehicleId);
+
     for (let i = 0; i < Math.min(3, Math.max(0, opts.botCount)); i++) {
-      const vehicle = VEHICLE_LIST[(i + 1) % VEHICLE_LIST.length];
+      const vehicle = rivalPool[(i + 2) % rivalPool.length] ?? VEHICLE_LIST[(i + 1) % VEHICLE_LIST.length];
       const color =
         VEHICLE_COLORS.find((c) => c !== opts.playerColor && !this.metas.some((m) => m.color === c)) ??
         VEHICLE_COLORS[(i + 1) % VEHICLE_COLORS.length];
@@ -106,6 +146,9 @@ export class LocalGameController implements GameController {
         vehicleId: vehicle.id,
         color,
         vinyl: botVinyls[i % botVinyls.length],
+        wheelStyle: botWheels[i % botWheels.length],
+        spoilerStyle: botSpoilers[i % botSpoilers.length],
+        headlightTint: botTints[i % botTints.length],
         isBot: true,
         laneOffset: botLanes[i % botLanes.length],
         wheelSpin: 0,
@@ -116,28 +159,49 @@ export class LocalGameController implements GameController {
     this.sim = new RaceSimulation(
       this.track,
       this.laps,
-      this.metas.map((m, slot) => ({
+      this.metas.map((m, idx) => ({
         id: m.id,
         nickname: m.nickname,
         vehicleId: m.vehicleId,
         color: m.color,
-        slot,
+        slot: this.draftAutopilot ? (idx === 0 ? 2 : idx === 1 ? 0 : idx) : idx,
       })),
       'SOLO',
       opts.handlingMode,
+      this.weather,
+      opts.collisionMode ?? 'full',
     );
+
+    this.recorder = new ReplayRecorder({
+      trackId: opts.trackId,
+      timeOfDay: opts.timeOfDay ?? 'midnight',
+      weather: this.weather,
+      laps: this.laps,
+      cars: this.metas.map((m) => ({
+        id: m.id,
+        nickname: m.nickname,
+        vehicleId: m.vehicleId,
+        color: m.color,
+        vinyl: m.vinyl,
+        wheelStyle: m.wheelStyle,
+        spoilerStyle: m.spoilerStyle,
+        headlightTint: m.headlightTint,
+        isLocal: !m.isBot,
+      })),
+    });
+
     this.lastStepPerfMs = performance.now();
     this.captureTickStates(true);
     this.syncRenderCars(1);
+    this.recordReplaySnapshot();
   }
 
   start(): void {
     this.startTimeMs = performance.now();
     this.lastStepPerfMs = this.startTimeMs;
     this.accumulatorS = 0;
-    // Background-tab fallback only; foreground rendering drives exact accumulator in updateRender()
     this.intervalId = window.setInterval(() => {
-      if (performance.now() - this.lastStepPerfMs > 80) {
+      if (!this.paused && performance.now() - this.lastStepPerfMs > 80) {
         this.advanceSimulation(performance.now());
       }
     }, 50);
@@ -150,7 +214,66 @@ export class LocalGameController implements GameController {
     }
   }
 
+  setPaused(paused: boolean): void {
+    if (paused === this.paused) return;
+    this.paused = paused;
+    const now = performance.now();
+    if (paused) {
+      this.pausedAtMs = now;
+    } else if (this.pausedAtMs !== null) {
+      const pauseDelta = now - this.pausedAtMs;
+      this.startTimeMs += pauseDelta;
+      this.lastStepPerfMs = now;
+      this.pausedAtMs = null;
+    }
+  }
+
+  getCountdownProgress(): number | null {
+    const now = this.paused && this.pausedAtMs !== null ? this.pausedAtMs : performance.now();
+    const elapsed = now - this.startTimeMs;
+    if (elapsed >= COUNTDOWN_MS) return null;
+    return Math.max(0, Math.min(1, elapsed / COUNTDOWN_MS));
+  }
+
+  getReplay(): RecordedReplay {
+    return this.recorder.finalize(this.results);
+  }
+
+  private recordReplaySnapshot(): void {
+    const snap = this.sim.getSnapshot(Date.now());
+    const cars: ReplayCarFrame[] = snap.players.map((p) => ({
+      id: p.id,
+      x: p.state.x,
+      y: p.state.y,
+      z: p.state.z,
+      yaw: p.state.yaw,
+      pitch: p.state.pitch,
+      roll: p.state.roll,
+      vx: p.state.vx,
+      vy: p.state.vy,
+      vz: p.state.vz,
+      yawRate: p.state.yawRate,
+      slipAngle: p.state.slipAngle,
+      weightTransfer: p.state.weightTransfer,
+      lateralG: p.state.lateralG,
+      steerInput: p.state.steerInput,
+      drifting: p.state.drifting,
+      driftFactor: p.state.driftFactor,
+      braking: p.state.braking,
+      reversing: p.state.reversing,
+      boostTimer: p.state.boostTimer,
+      slipstream: p.state.slipstream,
+      inGutter: p.state.inGutter,
+      gear: p.state.gear,
+      rpm: p.state.rpm,
+      trackIndex: p.state.trackIndex,
+      place: p.place,
+    }));
+    this.recorder.recordFrame(this.sim.raceTimeMs, cars);
+  }
+
   private advanceSimulation(nowMs: number): void {
+    if (this.paused) return;
     const elapsedS = Math.min(0.1, Math.max(0, (nowMs - this.lastStepPerfMs) / 1000));
     this.lastStepPerfMs = nowMs;
     this.accumulatorS += elapsedS;
@@ -186,8 +309,18 @@ export class LocalGameController implements GameController {
 
     this.seq += 1;
     const localCar = this.sim.getCarState(this.localPlayerId)!;
+    let autopilotLane = 0;
+    if (this.gutterAutopilot) {
+      const idx = localCar.trackIndex;
+      const upcoming = this.track.gutterZones.find(
+        (gz) => idx >= gz.startSampleIndex - 26 && idx <= gz.endSampleIndex + 2,
+      );
+      if (upcoming) {
+        autopilotLane = upcoming.side * (this.track.halfWidth - 1.95);
+      }
+    }
     const localFrame = this.autopilot
-      ? computeAutopilotInput(localCar, this.track, this.seq, 0)
+      ? computeAutopilotInput(localCar, this.track, this.seq, autopilotLane)
       : this.input.sample(this.seq, TICK_DT);
     this.sim.queueInput(this.localPlayerId, localFrame);
 
@@ -199,6 +332,7 @@ export class LocalGameController implements GameController {
 
     const events = this.sim.step(TICK_DT);
     for (const ev of events) {
+      this.recorder.recordEvent(this.sim.raceTimeMs, ev);
       this.opts.onEvent?.(ev);
     }
 
@@ -210,6 +344,7 @@ export class LocalGameController implements GameController {
     }
 
     this.captureTickStates(false);
+    this.recordReplaySnapshot();
 
     if (!this.finishedEmitted && this.sim.getProgress(this.localPlayerId)?.finished) {
       this.finishedEmitted = true;
@@ -228,7 +363,6 @@ export class LocalGameController implements GameController {
       if (resetPrev || !prev) {
         this.prevStates.set(m.id, { ...next });
       } else {
-        // Snap prev on respawn teleport (> 6m jump in 3D)
         const jumpSq =
           (next.x - prev.x) ** 2 + (next.y - prev.y) ** 2 + (next.z - prev.z) ** 2;
         this.prevStates.set(m.id, jumpSq > 36 ? { ...next } : { ...prev });
@@ -260,6 +394,8 @@ export class LocalGameController implements GameController {
         slipAngle: lerp(prev.slipAngle, curr.slipAngle, t),
         lateralG: lerp(prev.lateralG, curr.lateralG, t),
         weightTransfer: lerp(prev.weightTransfer, curr.weightTransfer, t),
+        slipstream: lerp(prev.slipstream, curr.slipstream, t),
+        gutterFactor: lerp(prev.gutterFactor, curr.gutterFactor, t),
       };
       return {
         id: p.id,
@@ -267,6 +403,9 @@ export class LocalGameController implements GameController {
         vehicleId: meta.vehicleId,
         color: meta.color,
         vinyl: meta.vinyl,
+        wheelStyle: meta.wheelStyle,
+        spoilerStyle: meta.spoilerStyle,
+        headlightTint: meta.headlightTint,
         isLocal: p.id === this.localPlayerId,
         state: interpState,
         progress: p.progress,
@@ -279,6 +418,7 @@ export class LocalGameController implements GameController {
   }
 
   updateRender(_dt: number): void {
+    if (this.paused) return;
     this.advanceSimulation(performance.now());
     const alpha = this.sim.started ? Math.max(0, Math.min(1, this.accumulatorS / TICK_DT)) : 1;
     this.syncRenderCars(alpha);
@@ -293,6 +433,7 @@ export class LocalGameController implements GameController {
   }
 
   requestReset(): void {
+    if (this.paused) return;
     this.sim.requestReset(this.localPlayerId, performance.now());
   }
 
@@ -300,8 +441,10 @@ export class LocalGameController implements GameController {
     return this.results;
   }
 
-  getHudState(): Partial<RaceHudState> {
-    const local = this.getLocalRenderCar();
+  getHudState(targetCarId?: string): Partial<RaceHudState> {
+    const local = targetCarId
+      ? this.renderCars.find((c) => c.id === targetCarId) ?? this.getLocalRenderCar()
+      : this.getLocalRenderCar();
     if (!local) return {};
     const vehicle = getVehicleDef(local.vehicleId);
     const speedMs = Math.hypot(local.state.vx, local.state.vz);
@@ -309,7 +452,8 @@ export class LocalGameController implements GameController {
     const desiredYaw = Math.atan2(gate.x - local.state.x, gate.z - local.state.z);
     const checkpointAngleRad = normalizeAngle(desiredYaw - local.state.yaw);
 
-    const elapsed = performance.now() - this.startTimeMs;
+    const now = this.paused && this.pausedAtMs !== null ? this.pausedAtMs : performance.now();
+    const elapsed = now - this.startTimeMs;
     let countdownLabel: string | null = null;
     if (elapsed < COUNTDOWN_MS) {
       const rem = COUNTDOWN_MS - elapsed;
@@ -323,11 +467,11 @@ export class LocalGameController implements GameController {
       x: c.state.x,
       z: c.state.z,
       color: c.color,
-      isLocal: c.isLocal,
+      isLocal: c.id === local.id,
     }));
 
     const nearby: NearbyRacer[] = this.renderCars
-      .filter((c) => !c.isLocal)
+      .filter((c) => c.id !== local.id)
       .map((c) => ({
         id: c.id,
         nickname: c.nickname,
@@ -393,6 +537,9 @@ export class LocalGameController implements GameController {
       drifting: local.state.drifting,
       braking: local.state.braking,
       boosting,
+      slipstream: local.state.slipstream,
+      inGutter: local.state.inGutter,
+      gutterFactor: local.state.gutterFactor,
       wrongWay: local.progress.wrongWay,
       finished: local.progress.finished,
       countdownLabel,
