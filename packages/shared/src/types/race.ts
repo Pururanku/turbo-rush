@@ -1,6 +1,15 @@
 import type { TrackId } from '../constants/game';
 import type { VehicleId } from './vehicle';
 
+export type WheelSurfaceType = 'asphalt' | 'gutter' | 'kerb' | 'gravel' | 'grass';
+
+export type GutterContactMode =
+  | 'none'
+  | 'front-only'
+  | 'rear-only'
+  | 'both-inside'
+  | 'invalid';
+
 export interface CarState {
   x: number;
   y: number; // world road surface elevation in meters
@@ -32,8 +41,26 @@ export interface CarState {
   handbrakeActive: boolean;
   stabilizationApplied: number; // diagnostic stabilization torque/factor
   slipstream: number; // 0..1 smooth aerodynamic drafting intensity
-  inGutter: boolean; // true while actively hooked inside a designated roadside gutter zone
-  gutterFactor: number; // 0..1 smooth gutter stability transition
+  inGutter: boolean; // true while valid inside-wheel gutter hook is active
+  gutterFactor: number; // 0..1 smooth progressive gutter engagement strength
+  gutterMode: GutterContactMode; // individual wheel contact classification
+  gutterSide: -1 | 0 | 1; // +1 = left gutter, -1 = right gutter, 0 = none
+  gutterWheelMask: number; // bitmask: 1=FL, 2=FR, 4=RL, 8=RR inside gutter
+  gutterSuspensionDrop: number; // 0..0.14 m visual inside-wheel compression into trough
+  wheelSurfaces: readonly [
+    WheelSurfaceType,
+    WheelSurfaceType,
+    WheelSurfaceType,
+    WheelSurfaceType,
+  ]; // [FL, FR, RL, RR]
+  barrierContactSide: -1 | 0 | 1; // +1 = left barrier, -1 = right barrier, 0 = clear
+  barrierContactTime: number; // seconds of persistent barrier contact
+  barrierNormalVel: number; // perpendicular velocity component into barrier (m/s)
+  barrierTangentVel: number; // parallel sliding velocity along barrier (m/s)
+  lastBarrierSpeedLoss: number; // speed reduction applied on latest barrier step (m/s)
+  lastBarrierImpactSeverity: number; // 0..1 normalized impact energy (audio/sparks)
+  lastBarrierNormalX: number; // outward barrier contact normal X (back toward road)
+  lastBarrierNormalZ: number; // outward barrier contact normal Z (back toward road)
   trackIndex: number;
 }
 

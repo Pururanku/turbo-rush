@@ -31,6 +31,16 @@ export interface VehicleInteriorStyle {
   openTop?: boolean;
 }
 
+export interface VehicleDimensions {
+  bodyWidth: number; // full visual/physical body width (m)
+  bodyLength: number; // full visual/physical body length (m)
+  frontAxleZ: number; // +forward distance from CG to front axle (m)
+  rearAxleZ: number; // -rearward distance from CG to rear axle (m)
+  trackHalfX: number; // half wheel track width from CG to wheel contact patch (m)
+  wheelRadius: number; // tire outer radius (m)
+  suspensionCompliance: number; // 0.8..1.2 relative gutter compression feel
+}
+
 export interface VehicleDefinition {
   id: VehicleId;
   name: string;
@@ -38,6 +48,7 @@ export interface VehicleDefinition {
   category: string;
   tagline: string;
   drivetrain: DrivetrainType;
+  dimensions: VehicleDimensions;
   maxSpeed: number; // m/s
   accel: number; // m/s^2
   steerRate: number; // base steering authority scalar

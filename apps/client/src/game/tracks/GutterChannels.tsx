@@ -1,12 +1,12 @@
 import { useMemo } from 'react';
 import { BufferAttribute, BufferGeometry, DoubleSide, Vector2 } from 'three';
-import type { BuiltTrack } from '@turbo-rush/shared';
+import { evaluateGutterTransition, type BuiltTrack } from '@turbo-rush/shared';
 import { getCliffPbrSet } from '../assets/pbrTextures';
 
 /**
- * Renders PBR textured concrete recessed roadside drainage gutter channels in the
- * track's authoritative `gutterZones` (selected inner hairpin apexes), plus reflective
- * steel/amber entry & exit curb delineators.
+ * Renders PBR textured concrete recessed roadside drainage gutter channels aligned 1:1
+ * with each GutterZone's authoritative innerEdge, outerEdge, depth, and entry/exit ramp transitions,
+ * plus reflective amber/ivory entry & exit curb delineators clear of the guardrail boundary.
  */
 export function GutterChannels({ track }: { track: BuiltTrack }) {
   const concretePbr = useMemo(() => getCliffPbrSet(4), []);
@@ -19,18 +19,20 @@ export function GutterChannels({ track }: { track: BuiltTrack }) {
 
     let vBase = 0;
     for (const gz of track.gutterZones) {
-      const start = Math.max(0, gz.startSampleIndex);
-      const end = Math.min(track.samples.length - 1, gz.endSampleIndex);
-      const innerLat = gz.side > 0 ? gz.lateralMin : gz.lateralMax;
-      const outerLat = gz.side > 0 ? gz.lateralMax : gz.lateralMin;
+      const start = Math.max(0, gz.startSampleIndex - gz.entryTransitionSamples);
+      const end = Math.min(track.samples.length - 1, gz.endSampleIndex + gz.exitTransitionSamples);
+      const innerLat = gz.side * gz.innerEdge;
+      const outerLat = gz.side * gz.outerEdge;
       const midLat = (innerLat + outerLat) * 0.5;
 
       for (let i = start; i <= end; i++) {
         const smp = track.samples[i];
         const v = (i - start) * 0.35;
-        const yIn = smp.y - Math.sin(smp.banking) * innerLat + 0.03;
-        const yMid = smp.y - Math.sin(smp.banking) * midLat - 0.14;
-        const yOut = smp.y - Math.sin(smp.banking) * outerLat + 0.03;
+        const ramp = evaluateGutterTransition(gz, i);
+        const depthNow = gz.depth * ramp;
+        const yIn = smp.y - Math.sin(smp.banking) * innerLat + 0.025;
+        const yMid = smp.y - Math.sin(smp.banking) * midLat - depthNow;
+        const yOut = smp.y - Math.sin(smp.banking) * outerLat + 0.025;
 
         positions.push(
           smp.x + smp.nx * innerLat,
@@ -54,9 +56,10 @@ export function GutterChannels({ track }: { track: BuiltTrack }) {
       }
       vBase += (end - start + 1) * 3;
 
-      const sEntry = track.samples[start];
-      const sExit = track.samples[end];
-      const markerLat = gz.side * (track.halfWidth + 0.2);
+      const sEntry = track.samples[Math.max(0, gz.startSampleIndex)];
+      const sExit = track.samples[Math.min(track.samples.length - 1, gz.endSampleIndex)];
+      // Place delineators strictly on outer shoulder outside the gutter trough and clear of rail
+      const markerLat = gz.side * (gz.outerEdge + 0.45);
       posts.push({
         x: sEntry.x + sEntry.nx * markerLat,
         y: sEntry.y - Math.sin(sEntry.banking) * markerLat,

@@ -46,5 +46,34 @@ Shared lobby-level setting in multiplayer (host-selected, validated by server, a
 | **Balanced** *(default)* | `0.34` | `0.18` | `1.30 /s` | `~53°` |
 | **Expert** | `0.12` | `0.05` | `0.95 /s` | `~64°` |
 
-## 4. Development Physics Diagnostics (`F4`)
-In dev builds (`npm run dev`), press **`F4`** during any Solo or Multiplayer run to toggle the Physics Diagnostics Overlay and 3D vector lines (Ivory = vehicle heading, Amber = actual world velocity, Crimson = lateral slip) showing forward/lateral/world speed, heading vs. movement direction, slip angle, yaw rate, front/rear grip, steering, weight transfer, lateral G, drift state, handbrake, and stabilization strength. Disabled by default in production builds.
+## 4. Wheel-Based Gutter Cornering & Guardrail Collision Model (`wheels.ts`)
+
+### Root Causes Diagnosed in the Previous Implementation
+1. **Unusable Gutter Window (`0.70 m` Overlap With Invisible Wall):** Gutter detection previously sampled the **vehicle center** (`surf.lateral ∈ [6.85, 9.15] m`) while guardrail collision used an oversized sphere (`CAR_RADIUS = 1.95 m`) against `halfWidth = 9.5 m`, placing an invisible collision wall at `7.55 m` — `1.60 m` *inside* the outer guardrail and cutting straight through the gutter zone.
+2. **Exponential Guardrail Speed Loss (`98.9%` Lost in 1.0 s):** Every `30 Hz` tick in barrier contact previously executed `vx *= 0.86; vz *= 0.86; yawRate *= 0.5;` unconditionally — compounding to $0.86^{30} = 1.08\%$ remaining speed after `1.0 s` (`35.00 m/s → 0.38 m/s`) and sticking vehicles against the railing.
+
+### Individual 4-Wheel Surface Contact (`computeVehicleWheelContacts`)
+- Computes world-space contact patches for **`FL`, `FR`, `RL`, `RR`** every substep using each vehicle's exact `.glb`-matched `dimensions` (`bodyWidth`, `bodyLength`, `frontAxleZ`, `rearAxleZ`, `trackHalfX`, `wheelRadius`, `suspensionCompliance`) in `packages/shared/src/vehicles/definitions.ts`.
+- Classifies each individual wheel independently onto **`asphalt`**, **`gutter`**, **`kerb`**, **`gravel`**, or **`grass`**.
+- **Authoritative Gutter & Guardrail Clearance (1:1 Physics ↔ 3D Visuals):**
+  - Road asphalt half-width: `9.50 m`
+  - Concrete drainage gutter trough (`GutterChannels.tsx` & `buildTrack.ts`): **`7.95 m .. 9.35 m`** (`width = 1.40 m`, `depth = 0.16 m`, smooth `entryTransitionSamples` & `exitTransitionSamples` smoothstep ramps)
+  - Physical & visual W-beam guardrail face (`Barriers.tsx` & `track.barrierOffset`): **`10.15 m`** (`halfWidth + 0.65 m`)
+  - Guaranteed clearance: `>= 0.80 m` outer gravel shoulder from gutter outer lip to guardrail, leaving **`1.48 m`–`1.68 m`** of body-to-guardrail clearance across all 7 vehicles when inside wheels are centered in the trough (`0` unintended guardrail contacts during valid gutter cornering).
+- **Progressive Wheel-Based Activation (`evaluateWheelGutterState`):**
+  - Distinguishes **`none`**, **`front-only`** (`≤ 0.65`), **`rear-only`** (`≤ 0.42`), **`both-inside`** (`≤ 1.0`), and **`invalid`** (stationary/slow, over-speed, wrong-way, outside wheel in trough, or car center pushed past trough mid -> `0` handling bonus + gentle rough-channel drag).
+  - Applies axle-weighted front/rear lateral grip bonuses, bounded outward-sliding resistance, moderate concrete rolling resistance (`dragPenalty`, never artificial free speed), smooth `gutterFactor` & `gutterSuspensionDrop` ramps, and steering-away exit release grace so the car never locks onto the spline.
+
+### Physically Motivated Guardrail Collisions (`resolveGuardrailCollision`)
+- **True Oriented Body Extent:** Projects each vehicle's actual `bodyWidth` and `bodyLength` along the road normal (`cosRel * halfW + sinRel * halfL`) against `track.barrierOffset = 10.15 m`.
+- **Normal / Tangential Velocity Decomposition:** Resolves penetration and bounded restitution (`0` flush slide for `vNormal < 1.8 m/s`, `0.08..0.22` rebound for impacts) strictly along the barrier normal while preserving tangential momentum along the W-beam.
+- **Differentiated Collision Regimes (Applied ONCE on New Contact or Significant Re-Impact `vNormal > 2.4 m/s`):**
+  - **Light grazing (`vNormal < 4.5 m/s`, shallow angle `< 14°`):** `0–3%` initial scrub; preserves parallel momentum.
+  - **Moderate side impact (`4.5–12 m/s`):** `3–20%` proportionate speed loss.
+  - **Direct high-energy impact (`>= 12 m/s`):** `20–48%` proportionate speed loss.
+- **Bounded Timestep-Invariant Coulomb Scraping & Anti-Sticking:** Persistent scraping applies linear `dt`-scaled deceleration (`2.2–7.2 m/s² * dt`), continuous-contact proximity hysteresis prevents `1`-substep micro-bounce re-impact chatter across adjacent spline segments, front-fender rail-plane deflection keeps grazing noses aligned instead of plowing sideways, and steering away from the rail preserves full outward steering torque for immediate detachment (`<= 0.20 s`).
+
+## 5. Development Physics Diagnostics (`F4`)
+In dev builds (`npm run dev`), press **`F4`** during any Solo or Multiplayer run to toggle the Physics Diagnostics Overlay and 3D vector/contact visuals:
+- **3D Scene (`PhysicsVectors.tsx`):** Heading (ivory), velocity (amber), lateral slip (crimson), **4 color-coded wheel contact spheres** (green = asphalt, gold = gutter, amber = kerb, tan = gravel, red = grass), oriented vehicle collision wireframe box, highlighted track gutter corridors, guardrail collision boundary rails, and live cyan guardrail contact-normal arrow.
+- **2D HUD (`PhysicsDebugOverlay.tsx`):** Forward/lateral/world speed, slip angle, yaw rate, front/rear grip, weight transfer, lateral G, drift state, **per-wheel `FL/FR/RL/RR` surface badges**, gutter mode & strength %, suspension drop (`cm`), guardrail contact side, `Vn / Vt`, and per-contact speed loss. Disabled by default in production builds.

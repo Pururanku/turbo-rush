@@ -7,6 +7,7 @@ import {
   TICK_DT,
   VEHICLE_LIST,
   computeAutopilotInput,
+  computeVehicleBarrierHalfExtent,
   createInitialCarState,
   createInitialProgress,
   getVehicleDef,
@@ -101,7 +102,7 @@ describe('Vehicle physics (stepCar)', () => {
 
     const slot = KUROYAMA_PASS.spawnSlots[0];
     let car = createInitialCarState(slot.x, slot.z, slot.yaw, slot.trackIndex, velocity.nitroCapacity);
-    const maxLat = KUROYAMA_PASS.halfWidth - CAR_RADIUS + 0.02;
+    expect(CAR_RADIUS).toBeGreaterThan(0);
 
     for (let i = 0; i < 20_000; i++) {
       const res = stepCar(
@@ -126,7 +127,18 @@ describe('Vehicle physics (stepCar)', () => {
       expect(Number.isFinite(car.vx)).toBe(true);
       expect(Number.isFinite(car.vz)).toBe(true);
       const nearest = nearestSample(KUROYAMA_PASS, car.x, car.z, car.trackIndex);
-      expect(Math.abs(nearest.lateral)).toBeLessThanOrEqual(maxLat);
+      const smp = KUROYAMA_PASS.samples[nearest.index];
+      const bodyExtent = computeVehicleBarrierHalfExtent(
+        car.yaw,
+        smp.htx,
+        smp.htz,
+        smp.nx,
+        smp.nz,
+        velocity,
+      );
+      expect(Math.abs(nearest.lateral) + bodyExtent).toBeLessThanOrEqual(
+        KUROYAMA_PASS.barrierOffset + 0.05,
+      );
     }
   });
 });

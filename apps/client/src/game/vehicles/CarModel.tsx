@@ -503,6 +503,7 @@ export function CarVisual({
 
   const smoothRoll = useRef(0);
   const smoothPitch = useRef(0);
+  const smoothSuspDrop = useRef(0);
   const spinAngle = useRef(0);
 
   useFrame(({ clock }, rawDelta) => {
@@ -533,17 +534,22 @@ export function CarVisual({
         if (bound.steerFR) bound.steerFR.rotation.y = steerVis;
         if (bound.steeringWheel) bound.steeringWheel.rotation.z = state.steerInput * 1.8;
 
-        // Smooth visual chassis roll, squat/dive pitch, and micro road compliance
-        const targetRoll = Math.max(-0.1, Math.min(0.1, state.lateralG * 0.044));
+        // Smooth visual chassis roll, squat/dive pitch, gutter trough dip & micro road compliance
+        // Strictly isolated to the visual chassis mesh (never fed back into stabilized chase camera!)
+        const gutterDrop = state.gutterSuspensionDrop ?? 0;
+        const gutterSide = state.gutterSide ?? 0;
+        const gutterRollTilt = -gutterSide * Math.min(0.055, gutterDrop * 0.45);
+        const targetRoll = Math.max(-0.13, Math.min(0.13, state.lateralG * 0.044 + gutterRollTilt));
         const targetPitch = Math.max(-0.048, Math.min(0.048, -state.weightTransfer * 0.04));
         smoothRoll.current += (targetRoll - smoothRoll.current) * (1 - Math.exp(-dt * 11));
         smoothPitch.current += (targetPitch - smoothPitch.current) * (1 - Math.exp(-dt * 10));
+        smoothSuspDrop.current += (gutterDrop - smoothSuspDrop.current) * (1 - Math.exp(-dt * 12));
         const bump = speed > 4 ? Math.sin(clock.elapsedTime * 22) * 0.008 : 0;
 
         if (bound.chassis) {
           bound.chassis.rotation.z = smoothRoll.current;
           bound.chassis.rotation.x = smoothPitch.current;
-          bound.chassis.position.y = bump;
+          bound.chassis.position.y = bump - smoothSuspDrop.current * 0.55;
         }
 
         // Dynamic brake & reverse light emission

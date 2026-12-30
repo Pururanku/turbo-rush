@@ -88,8 +88,16 @@ export interface GutterZone {
   startSampleIndex: number;
   endSampleIndex: number;
   side: 1 | -1; // +1 = left inner edge, -1 = right inner edge
-  lateralMin: number; // inner edge signed lateral bound
-  lateralMax: number; // outer edge signed lateral bound
+  cornerDirection: 'left' | 'right';
+  innerEdge: number; // unsigned road-center distance to asphalt/gutter inner lip (m)
+  outerEdge: number; // unsigned road-center distance to outer trough wall (m)
+  width: number; // usable gutter trough width (m)
+  depth: number; // recessed trough depth (m)
+  surface: 'concrete-gutter';
+  entryTransitionSamples: number; // smooth ramp-in length at gutter entry
+  exitTransitionSamples: number; // smooth ramp-out length at gutter exit
+  lateralMin: number; // signed lower lateral bound
+  lateralMax: number; // signed upper lateral bound
   entrySpeedMin: number;
   entrySpeedMax: number;
   gripBonus: number;
@@ -123,6 +131,7 @@ export interface TrackDefinition {
   difficulty: 'Intermediate' | 'Technical' | 'Challenging';
   isClosed: boolean;
   halfWidth: number;
+  barrierOffset?: number; // authoritative physical & visual guardrail face distance from road center (m)
   sampleSpacing: number;
   altitudeBaseM: number; // real-world ASL offset for y = 0
   checkpointCount?: number;
@@ -139,6 +148,7 @@ export interface BuiltTrack {
   difficulty: 'Intermediate' | 'Technical' | 'Challenging';
   isClosed: boolean;
   halfWidth: number;
+  barrierOffset: number; // authoritative physical & visual guardrail face distance from road center (m)
   sampleSpacing: number;
   length: number; // timed course length (lap length for circuits; start->finish for sprints)
   totalSplineLength: number; // full spline length including sprint staging/runoff aprons
@@ -517,20 +527,30 @@ export function buildTrack(def: TrackDefinition): BuiltTrack {
       const zoneEnd = isSharp && curSide === zoneSide ? i : i - 1;
       const lenSamples = zoneEnd - zoneStart + 1;
       if (lenSamples >= 6) {
-        const outerLat = def.halfWidth - 0.35;
-        const innerLat = def.halfWidth - 2.65;
+        // Authoritative recessed concrete gutter channel positioned cleanly INSIDE the road edge
+        // with >= 0.80 m outer shoulder clearance before the physical/visual guardrail (halfWidth + 0.65 m).
+        const outerEdge = def.halfWidth - 0.15; // 9.35 m from center
+        const innerEdge = def.halfWidth - 1.55; // 7.95 m from center (1.40 m wide trough)
         gutterZones.push({
           id: gutterZones.length,
           startSampleIndex: zoneStart,
           endSampleIndex: zoneEnd,
           side: zoneSide,
-          lateralMin: zoneSide > 0 ? innerLat : -outerLat,
-          lateralMax: zoneSide > 0 ? outerLat : -innerLat,
-          entrySpeedMin: 12,
-          entrySpeedMax: 43,
-          gripBonus: 0.22,
-          outwardResist: 8.2,
-          dragPenalty: 3.4,
+          cornerDirection: zoneSide > 0 ? 'left' : 'right',
+          innerEdge,
+          outerEdge,
+          width: Number((outerEdge - innerEdge).toFixed(3)),
+          depth: 0.16,
+          surface: 'concrete-gutter',
+          entryTransitionSamples: Math.min(5, Math.max(2, Math.floor(lenSamples * 0.25))),
+          exitTransitionSamples: Math.min(5, Math.max(2, Math.floor(lenSamples * 0.25))),
+          lateralMin: zoneSide > 0 ? innerEdge : -outerEdge,
+          lateralMax: zoneSide > 0 ? outerEdge : -innerEdge,
+          entrySpeedMin: 10,
+          entrySpeedMax: 48,
+          gripBonus: 0.24,
+          outwardResist: 9.0,
+          dragPenalty: 2.2,
         });
       }
       zoneStart = isSharp ? i : -1;
@@ -567,6 +587,7 @@ export function buildTrack(def: TrackDefinition): BuiltTrack {
     difficulty: def.difficulty,
     isClosed: def.isClosed,
     halfWidth: def.halfWidth,
+    barrierOffset: def.barrierOffset ?? def.halfWidth + 0.65,
     sampleSpacing: actualSpacing,
     length: timedLength,
     totalSplineLength,

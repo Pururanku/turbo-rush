@@ -158,19 +158,21 @@ describe('Expansion Mechanics: 7-Car Roster, Slipstream, Gutter Cornering, Weath
     const gz = KUROYAMA_PASS.gutterZones[0];
     const midIdx = Math.floor((gz.startSampleIndex + gz.endSampleIndex) / 2);
     const smp = KUROYAMA_PASS.samples[midIdx];
-    const targetLat = (gz.lateralMin + gz.lateralMax) / 2;
+    const gutterWheelLat = (gz.lateralMin + gz.lateralMax) / 2;
 
     // Straightaway edge outside gutter zones NEVER activates
-    expect(findActiveGutterZone(KUROYAMA_PASS, 2, targetLat)).toBeNull();
-    // Inside designated hairpin gutter activates cleanly
-    expect(findActiveGutterZone(KUROYAMA_PASS, midIdx, targetLat)?.id).toBe(gz.id);
+    expect(findActiveGutterZone(KUROYAMA_PASS, 2, gutterWheelLat)).toBeNull();
+    // Inside designated hairpin gutter activates cleanly for wheel contact patch
+    expect(findActiveGutterZone(KUROYAMA_PASS, midIdx, gutterWheelLat)?.id).toBe(gz.id);
 
     const v = getVehicleDef('hachiro');
+    // Position car center inward by trackHalfX so the INSIDE wheels drop cleanly into the gutter trough
+    const carCenterLat = gz.side * ((gz.innerEdge + gz.outerEdge) / 2 - v.dimensions.trackHalfX);
     const yaw = Math.atan2(smp.htx, smp.htz);
     let c = {
       ...createInitialCarState(
-        smp.x + smp.nx * targetLat,
-        smp.z + smp.nz * targetLat,
+        smp.x + smp.nx * carCenterLat,
+        smp.z + smp.nz * carCenterLat,
         yaw,
         midIdx,
         v.nitroCapacity,

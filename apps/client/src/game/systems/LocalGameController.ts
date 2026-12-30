@@ -211,13 +211,19 @@ export class LocalGameController implements GameController {
     }
     this.accumulatorS = 0;
     this.intervalId = window.setInterval(() => {
-      if (
-        !this.paused &&
-        (this.firstFrameRendered || performance.now() - this.startTimeMs > 600) &&
-        performance.now() - this.lastStepPerfMs > 80
-      ) {
-        this.firstFrameRendered = true;
-        this.advanceSimulation(performance.now());
+      if (this.paused) return;
+      const nowMs = performance.now();
+      if (!this.firstFrameRendered) {
+        // Only engage headless/no-RAF fallback after generous shader-compile grace, resetting startTimeMs
+        if (nowMs - this.startTimeMs > 4500) {
+          this.firstFrameRendered = true;
+          this.startTimeMs = nowMs;
+          this.lastStepPerfMs = nowMs;
+        }
+        return;
+      }
+      if (nowMs - this.lastStepPerfMs > 80) {
+        this.advanceSimulation(nowMs);
       }
     }, 50);
   }
@@ -328,10 +334,13 @@ export class LocalGameController implements GameController {
     if (this.gutterAutopilot) {
       const idx = localCar.trackIndex;
       const upcoming = this.track.gutterZones.find(
-        (gz) => idx >= gz.startSampleIndex - 26 && idx <= gz.endSampleIndex + 2,
+        (gz) => idx >= gz.startSampleIndex - 28 && idx <= gz.endSampleIndex + 4,
       );
       if (upcoming) {
-        autopilotLane = upcoming.side * (this.track.halfWidth - 1.95);
+        const localVeh = getVehicleDef(this.opts.playerVehicleId);
+        // Position the car center so its inside wheels ride squarely through the concrete gutter trough
+        const gutterCenter = upcoming.innerEdge + upcoming.width * 0.5;
+        autopilotLane = upcoming.side * (gutterCenter - localVeh.dimensions.trackHalfX);
       }
     }
     const localFrame = this.autopilot
@@ -411,6 +420,7 @@ export class LocalGameController implements GameController {
         weightTransfer: lerp(prev.weightTransfer, curr.weightTransfer, t),
         slipstream: lerp(prev.slipstream, curr.slipstream, t),
         gutterFactor: lerp(prev.gutterFactor, curr.gutterFactor, t),
+        gutterSuspensionDrop: lerp(prev.gutterSuspensionDrop, curr.gutterSuspensionDrop, t),
       };
       return {
         id: p.id,
@@ -563,6 +573,13 @@ export class LocalGameController implements GameController {
       slipstream: local.state.slipstream,
       inGutter: local.state.inGutter,
       gutterFactor: local.state.gutterFactor,
+      gutterMode: local.state.gutterMode ?? 'none',
+      gutterWheelMask: local.state.gutterWheelMask ?? 0,
+      wheelSurfaces: local.state.wheelSurfaces ?? ['asphalt', 'asphalt', 'asphalt', 'asphalt'],
+      barrierContactSide: local.state.barrierContactSide ?? 0,
+      barrierNormalVel: local.state.barrierNormalVel ?? 0,
+      barrierTangentVel: local.state.barrierTangentVel ?? 0,
+      lastBarrierSpeedLoss: local.state.lastBarrierSpeedLoss ?? 0,
       wrongWay: local.progress.wrongWay,
       finished: local.progress.finished,
       countdownLabel,

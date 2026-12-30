@@ -225,13 +225,38 @@ export function findActiveBoostPad(
   return null;
 }
 
+export function evaluateGutterTransition(
+  gz: GutterZone,
+  sampleIndex: number,
+): number {
+  const entry = Math.max(1, gz.entryTransitionSamples);
+  const exit = Math.max(1, gz.exitTransitionSamples);
+  const leadStart = gz.startSampleIndex - entry;
+  const leadEnd = gz.endSampleIndex + exit;
+  if (sampleIndex < leadStart || sampleIndex > leadEnd) return 0;
+
+  let t = 1;
+  if (sampleIndex < gz.startSampleIndex) {
+    t = (sampleIndex - leadStart) / entry;
+  } else if (sampleIndex > gz.endSampleIndex) {
+    t = (leadEnd - sampleIndex) / exit;
+  }
+  const s = clamp(t, 0, 1);
+  return s * s * (3 - 2 * s);
+}
+
 export function findActiveGutterZone(
   track: BuiltTrack,
   sampleIndex: number,
   lateral: number,
 ): GutterZone | null {
   for (const gz of track.gutterZones) {
-    if (sampleIndex < gz.startSampleIndex || sampleIndex > gz.endSampleIndex) {
+    const entryPad = gz.entryTransitionSamples ?? 0;
+    const exitPad = gz.exitTransitionSamples ?? 0;
+    if (
+      sampleIndex < gz.startSampleIndex - entryPad ||
+      sampleIndex > gz.endSampleIndex + exitPad
+    ) {
       continue;
     }
     if (lateral >= gz.lateralMin && lateral <= gz.lateralMax) {

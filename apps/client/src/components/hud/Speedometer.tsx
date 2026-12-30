@@ -14,6 +14,8 @@ export function Speedometer() {
   const drifting = useRaceStore((s) => s.drifting);
   const slipstream = useRaceStore((s) => s.slipstream);
   const inGutter = useRaceStore((s) => s.inGutter);
+  const gutterMode = useRaceStore((s) => s.gutterMode);
+  const gutterFactor = useRaceStore((s) => s.gutterFactor);
 
   const maxRpm = 8500;
   const clampedRpm = Math.max(800, Math.min(maxRpm, rpm));
@@ -99,7 +101,13 @@ export function Speedometer() {
               className="rounded-sm bg-[#E9AA54] px-1.5 py-0.5 text-[#15171B]"
               data-testid="hud-gutter-badge"
             >
-              GUTTER
+              GUTTER{' '}
+              {gutterMode === 'both-inside'
+                ? 'LOCK'
+                : gutterMode === 'front-only'
+                  ? 'FRONT'
+                  : 'REAR'}{' '}
+              {Math.round(gutterFactor * 100)}%
             </span>
           )}
           {drifting && <span className="rounded-sm bg-[#D92C32] px-1.5 py-0.5 text-[#F4F0E8]">DRIFT</span>}

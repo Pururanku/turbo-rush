@@ -33,6 +33,7 @@ import { SpeedLines } from './SpeedLines';
 import { TireSmoke } from './TireSmoke';
 import { SkidMarks } from './SkidMarks';
 import { PhysicsVectors } from './PhysicsVectors';
+import { ContactSparks } from './ContactSparks';
 import { WeatherSystem } from './WeatherSystem';
 const LazyRapierProps = lazy(() =>
   import('../physics/RapierProps').then((m) => ({ default: m.RapierProps })),
@@ -179,33 +180,27 @@ function CarsAndCameraLayer({
       const tunnelFactor = computeTunnelFactor(controller.track, surf.index);
       const boosting = st.boostTimer > 0 || st.nitroCooldown > 0.6;
 
-      // Detect barrier/guardrail & car-to-car physical collision impulses without extra network traffic
+      // Trigger collision audio directly from authoritative barrier & car-contact physics telemetry
+      // (ensures valid gutter riding NEVER triggers false guardrail clangs, and scrapes scale cleanly!)
       const prevV = prevHeroVelRef.current;
       if (prevV && !frozenAudio && audioDt > 0.002) {
         const dvx = st.vx - prevV.vx;
         const dvz = st.vz - prevV.vz;
         const impulse = Math.hypot(dvx, dvz);
-        const maxLat = Math.max(controller.track.halfWidth, surf.halfWidth) - CAR_RADIUS;
-        const atWall = Math.abs(surf.lateral) >= maxLat - 0.25;
 
-        if (atWall && speedMs > 4) {
-          const isConcreteWall = tunnelFactor > 0.35 || surf.lateral > 0;
+        if (st.barrierContactSide !== 0 && speedMs > 3.5) {
+          const isConcreteWall = tunnelFactor > 0.35 || st.barrierContactSide > 0;
           const surface = isConcreteWall ? 'concrete' : 'guardrail';
-          if (impulse > 2.2) {
-            soundEngine.triggerCollision({
-              surface,
-              severity: Math.min(1, impulse / 16),
-              scraping: true,
-              scrapeSpeedMs: speedMs,
-            });
-          } else if (speedMs > 7) {
-            soundEngine.triggerCollision({
-              surface,
-              severity: 0.14,
-              scraping: true,
-              scrapeSpeedMs: speedMs,
-            });
-          }
+          const sev = Math.max(
+            st.lastBarrierImpactSeverity ?? 0,
+            Math.min(0.45, (st.barrierNormalVel ?? 0) / 14),
+          );
+          soundEngine.triggerCollision({
+            surface,
+            severity: Math.max(0.08, sev),
+            scraping: true,
+            scrapeSpeedMs: Math.max(st.barrierTangentVel ?? 0, speedMs),
+          });
         } else if (impulse > 2.8) {
           // Check proximity to any rival car for vehicle-to-vehicle impact
           let hitCar = false;
@@ -586,6 +581,7 @@ export function GameCanvas({
       />
       <PhysicsVectors controller={controller} />
       <SkidMarks controller={controller} enabled={particlesEnabled && showVfx} />
+      <ContactSparks controller={controller} enabled={particlesEnabled && showVfx} />
       <TireSmoke
         controller={controller}
         preset={preset}

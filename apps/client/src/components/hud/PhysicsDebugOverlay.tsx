@@ -77,8 +77,32 @@ export function PhysicsDebugOverlay({
         </span>
         <span>Gutter Hook:</span>
         <span className={`text-right font-bold ${r.inGutter ? 'text-[#E9AA54]' : ''}`}>
-          {r.inGutter ? `ACTIVE (${Math.round(r.gutterFactor * 100)}%)` : 'OFF'}
+          {r.gutterMode.toUpperCase()} ({Math.round(r.gutterFactor * 100)}%)
         </span>
+        <span>Wheels FL/FR:</span>
+        <span className="text-right uppercase text-[10px]">
+          {r.wheelSurfaces[0].slice(0, 4)}/{r.wheelSurfaces[1].slice(0, 4)}
+        </span>
+        <span>Wheels RL/RR:</span>
+        <span className="text-right uppercase text-[10px]">
+          {r.wheelSurfaces[2].slice(0, 4)}/{r.wheelSurfaces[3].slice(0, 4)}
+        </span>
+        <span>Rail Contact:</span>
+        <span
+          className={`text-right font-bold ${r.barrierContactSide !== 0 ? 'text-[#D92C32]' : 'text-emerald-400'}`}
+        >
+          {r.barrierContactSide === 1
+            ? 'LEFT RAIL'
+            : r.barrierContactSide === -1
+              ? 'RIGHT RAIL'
+              : 'CLEAR'}
+        </span>
+        <span>Rail Vn / Vt:</span>
+        <span className="text-right">
+          {r.barrierNormalVel.toFixed(1)} / {r.barrierTangentVel.toFixed(1)}
+        </span>
+        <span>Rail Spd Loss:</span>
+        <span className="text-right">{r.lastBarrierSpeedLoss.toFixed(2)} m/s</span>
         <span>Weather:</span>
         <span className="text-right uppercase">{weather}</span>
       </div>

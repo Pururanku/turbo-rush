@@ -88,7 +88,8 @@ export function Barriers({ track }: { track: BuiltTrack }) {
     const postList: PostInst[] = [];
     const samples = track.samples;
     const count = samples.length;
-    const offset = track.halfWidth + 0.55;
+    // Align W-beam inner face 1:1 with authoritative physics track.barrierOffset (halfWidth + 0.65m)
+    const offset = (track.barrierOffset ?? track.halfWidth + 0.65) + 0.08;
     const step = 2;
     const maxI = track.isClosed ? count : count - step;
 

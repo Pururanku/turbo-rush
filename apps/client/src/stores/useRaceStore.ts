@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { GutterContactMode, WheelSurfaceType } from '@turbo-rush/shared';
 
 export interface MinimapDot {
   id: string;
@@ -56,6 +57,18 @@ export interface RaceHudState {
   slipstream: number; // 0..1 active slipstream drafting
   inGutter: boolean;
   gutterFactor: number;
+  gutterMode: GutterContactMode;
+  gutterWheelMask: number;
+  wheelSurfaces: readonly [
+    WheelSurfaceType,
+    WheelSurfaceType,
+    WheelSurfaceType,
+    WheelSurfaceType,
+  ];
+  barrierContactSide: -1 | 0 | 1;
+  barrierNormalVel: number;
+  barrierTangentVel: number;
+  lastBarrierSpeedLoss: number;
   wrongWay: boolean;
   finished: boolean;
   countdownLabel: string | null;
@@ -116,6 +129,13 @@ const INITIAL_HUD: RaceHudState = {
   slipstream: 0,
   inGutter: false,
   gutterFactor: 0,
+  gutterMode: 'none',
+  gutterWheelMask: 0,
+  wheelSurfaces: ['asphalt', 'asphalt', 'asphalt', 'asphalt'],
+  barrierContactSide: 0,
+  barrierNormalVel: 0,
+  barrierTangentVel: 0,
+  lastBarrierSpeedLoss: 0,
   wrongWay: false,
   finished: false,
   countdownLabel: null,

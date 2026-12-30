@@ -1,12 +1,17 @@
-import { CAR_RADIUS, WEATHER_PHYSICS, type WeatherType } from '../constants/game';
+import { WEATHER_PHYSICS, type WeatherType } from '../constants/game';
 import { getHandlingPreset, type HandlingMode } from '../constants/handling';
-import { findActiveBoostPad, findActiveGutterZone, sampleTrackSurface } from '../tracks/query';
+import { findActiveBoostPad, sampleTrackSurface } from '../tracks/query';
 import type { BuiltTrack } from '../tracks/buildTrack';
 import type { InputFrame } from '../types/input';
-import type { CarState } from '../types/race';
+import type { CarState, GutterContactMode, WheelSurfaceType } from '../types/race';
 import type { VehicleDefinition } from '../types/vehicle';
 import { clamp, normalizeAngle } from '../utilities/math';
 import { SLIPSTREAM_TUNING } from './slipstream';
+import {
+  computeVehicleWheelContacts,
+  evaluateWheelGutterState,
+  resolveGuardrailCollision,
+} from './wheels';
 
 export interface StepCarEnv {
   weather?: WeatherType;
@@ -53,8 +58,6 @@ export const PHYSICS_TUNING = {
   boostPadSpeedMult: 1.18,
   hardCapMult: 1.3,
   maxYawRate: 3.4, // rad/s hard angular velocity bound
-  barrierRestitution: 0.22,
-  barrierSpeedKeep: 0.86,
   driftEnterSlipRad: 0.19, // ~11 deg
   driftExitSlipRad: 0.095, // ~5.5 deg (hysteresis prevents flicker)
   driftEnterLatSpeed: 3.1, // m/s
@@ -121,6 +124,19 @@ export function createInitialCarState(
     slipstream: 0,
     inGutter: false,
     gutterFactor: 0,
+    gutterMode: 'none',
+    gutterSide: 0,
+    gutterWheelMask: 0,
+    gutterSuspensionDrop: 0,
+    wheelSurfaces: ['asphalt', 'asphalt', 'asphalt', 'asphalt'],
+    barrierContactSide: 0,
+    barrierContactTime: 0,
+    barrierNormalVel: 0,
+    barrierTangentVel: 0,
+    lastBarrierSpeedLoss: 0,
+    lastBarrierImpactSeverity: 0,
+    lastBarrierNormalX: 0,
+    lastBarrierNormalZ: 0,
     trackIndex,
   };
 }
@@ -198,6 +214,19 @@ export function stepCar(
         slipstream: 0,
         inGutter: false,
         gutterFactor: 0,
+        gutterMode: 'none',
+        gutterSide: 0,
+        gutterWheelMask: 0,
+        gutterSuspensionDrop: 0,
+        wheelSurfaces: ['asphalt', 'asphalt', 'asphalt', 'asphalt'],
+        barrierContactSide: 0,
+        barrierContactTime: 0,
+        barrierNormalVel: 0,
+        barrierTangentVel: 0,
+        lastBarrierSpeedLoss: 0,
+        lastBarrierImpactSeverity: 0,
+        lastBarrierNormalX: 0,
+        lastBarrierNormalZ: 0,
       },
       hitBoostPad: false,
       hitBarrier: false,
@@ -258,7 +287,27 @@ export function stepCar(
   let slipAngle = 0;
   let stabilizationApplied = 0;
   let gutterFactor = clamp(car.gutterFactor ?? 0, 0, 1);
+  let gutterSuspensionDrop = clamp(car.gutterSuspensionDrop ?? 0, 0, 0.14);
   let inGutter = false;
+  let gutterMode: GutterContactMode = 'none';
+  let gutterSide: -1 | 0 | 1 = car.gutterSide ?? 0;
+  let gutterWheelMask = 0;
+  let wheelSurfaces: readonly [
+    WheelSurfaceType,
+    WheelSurfaceType,
+    WheelSurfaceType,
+    WheelSurfaceType,
+  ] = car.wheelSurfaces ?? ['asphalt', 'asphalt', 'asphalt', 'asphalt'];
+
+  let hitBarrier = false;
+  let barrierContactSide: -1 | 0 | 1 = car.barrierContactSide ?? 0;
+  let barrierContactTime = car.barrierContactTime ?? 0;
+  let barrierNormalVel = 0;
+  let barrierTangentVel = 0;
+  let stepBarrierSpeedLoss = 0;
+  let stepBarrierImpactSeverity = 0;
+  let lastBarrierNormalX = 0;
+  let lastBarrierNormalZ = 0;
 
   const hardCap = vehicle.maxSpeed * PHYSICS_TUNING.hardCapMult;
   const usingNitro = wantsNitro && nitro > 0 && throttle > 0;
@@ -321,21 +370,52 @@ export function stepCar(
     const vL = vx * rx + vz * rz;
     const speed = Math.hypot(vx, vz);
 
-    // Check designated roadside gutter zone activation (strictly in explicit hairpin zones)
-    const activeGutter = findActiveGutterZone(track, trackIndex, surf.lateral);
-    const headingAlignRoad = fx * surf.htx + fz * surf.htz;
-    const gutterValid =
-      activeGutter !== null &&
-      !controlledBrake &&
-      speed >= activeGutter.entrySpeedMin &&
-      speed <= activeGutter.entrySpeedMax &&
-      vF > 10 &&
-      headingAlignRoad > 0.72 &&
-      activeGutter.side * steerInput >= -0.2;
-    const gutterRate = gutterValid ? 8.5 : 6.0;
-    gutterFactor += ((gutterValid ? 1 : 0) - gutterFactor) * (1 - Math.exp(-subDt * gutterRate));
-    if (gutterFactor < 0.02) gutterFactor = 0;
-    inGutter = gutterFactor > 0.25 && activeGutter !== null;
+    // Individual 4-wheel world-space surface sampling & progressive gutter evaluation
+    const wheelContacts = computeVehicleWheelContacts(
+      x,
+      y,
+      z,
+      yaw,
+      trackIndex,
+      vehicle,
+      track,
+    );
+    const gutterEval = evaluateWheelGutterState(
+      wheelContacts,
+      vehicle,
+      vx,
+      vz,
+      fx,
+      fz,
+      steerInput,
+      surf,
+      controlledBrake,
+    );
+    const activeGutter = gutterEval.activeZone;
+    wheelSurfaces = gutterEval.surfaces;
+    gutterMode = gutterEval.mode;
+    gutterWheelMask = gutterEval.wheelMask;
+
+    // Smooth entry & exit ramping (gradual hook engagement and progressive asphalt recovery)
+    const gutterRate = gutterEval.targetStrength > gutterFactor ? 6.4 : 4.6;
+    gutterFactor +=
+      (gutterEval.targetStrength - gutterFactor) * (1 - Math.exp(-subDt * gutterRate));
+    if (gutterFactor < 0.015) gutterFactor = 0;
+
+    const suspRate = gutterEval.suspensionTargetM > gutterSuspensionDrop ? 10.5 : 7.5;
+    gutterSuspensionDrop +=
+      (gutterEval.suspensionTargetM - gutterSuspensionDrop) * (1 - Math.exp(-subDt * suspRate));
+    if (gutterSuspensionDrop < 0.002) gutterSuspensionDrop = 0;
+
+    if (gutterEval.activeSide !== 0) {
+      gutterSide = gutterEval.activeSide;
+    } else if (gutterFactor < 0.02 && gutterSuspensionDrop < 0.004) {
+      gutterSide = 0;
+    }
+    inGutter =
+      gutterFactor > 0.16 &&
+      gutterEval.mode !== 'none' &&
+      gutterEval.mode !== 'invalid';
 
     // Slip angle with low-speed safeguard and clean reverse handling
     if (speed > 2.2) {
@@ -407,9 +487,12 @@ export function stepCar(
       longAccel += SLIPSTREAM_TUNING.draftAccelMax * slipstream * draftScale * draftScale;
     }
 
-    // Moderate channel surface drag while hooking a designated gutter zone (prevents free straight-line abuse)
-    if (gutterFactor > 0.05 && activeGutter) {
+    // Moderate channel surface rolling resistance while hooking a designated gutter zone
+    // (or gentle rough-surface resistance on invalid deep/wrong-way entry — never grants free speed!)
+    if (gutterFactor > 0.04 && activeGutter) {
       longAccel -= activeGutter.dragPenalty * gutterFactor;
+    } else if (gutterEval.invalidChannelDrag > 0 && speed > 4) {
+      longAccel -= Math.sign(vF || 1) * gutterEval.invalidChannelDrag;
     }
 
     // Handbrake applies moderate rear braking resistance (and acts as hill-hold when near standstill)
@@ -474,8 +557,10 @@ export function stepCar(
     rearGripState = clamp(rearGripState, vehicle.handbrakeRearGrip, 1.05);
 
     const latSat = 1 - 0.08 * clamp(Math.abs(lateralG) / 1.8, 0, 1);
-    const gutterGripF = activeGutter ? 1 + activeGutter.gripBonus * gutterFactor : 1;
-    const gutterGripR = activeGutter ? 1 + activeGutter.gripBonus * 0.85 * gutterFactor : 1;
+    const frontHookBlend = Math.min(gutterFactor, Math.max(gutterFactor * 0.5, gutterEval.frontHookWeight));
+    const rearHookBlend = Math.min(gutterFactor, Math.max(gutterFactor * 0.5, gutterEval.rearHookWeight));
+    const gutterGripF = activeGutter ? 1 + activeGutter.gripBonus * frontHookBlend : 1;
+    const gutterGripR = activeGutter ? 1 + activeGutter.gripBonus * 0.85 * rearHookBlend : 1;
     const effFrontGrip = vehicle.frontGrip * frontLoadMult * latSat * surfaceGripMult * gutterGripF;
     const effRearGrip =
       vehicle.rearGrip * rearGripState * rearLoadMult * latSat * surfaceGripMult * gutterGripR;
@@ -612,6 +697,46 @@ export function stepCar(
     x += vx * horizScale * subDt;
     z += vz * horizScale * subDt;
 
+    // 5b. Continuous Substep Guardrail Collision Resolution (Normal/Tangential decomposition,
+    //     timestep-invariant Coulomb scrape friction, zero exponential speed decay, zero wall sticking!)
+    const surfPost = sampleTrackSurface(track, x, z, trackIndex, y);
+    trackIndex = surfPost.index;
+    y = surfPost.y;
+    const railRes = resolveGuardrailCollision({
+      x,
+      z,
+      vx,
+      vz,
+      yaw,
+      yawRate,
+      steerInput,
+      surf: surfPost,
+      vehicle,
+      track,
+      dt: subDt,
+      prevContactSide: barrierContactSide,
+      prevContactTime: barrierContactTime,
+    });
+    if (railRes.hit) {
+      hitBarrier = true;
+      x = railRes.x;
+      z = railRes.z;
+      vx = railRes.vx;
+      vz = railRes.vz;
+      yawRate = railRes.yawRate;
+      barrierContactSide = railRes.side;
+      barrierContactTime = railRes.contactTime;
+      barrierNormalVel = Math.max(barrierNormalVel, railRes.normalVel);
+      barrierTangentVel = railRes.tangentVel;
+      stepBarrierSpeedLoss += railRes.speedLoss;
+      stepBarrierImpactSeverity = Math.max(stepBarrierImpactSeverity, railRes.impactSeverity);
+      lastBarrierNormalX = railRes.outNormalX;
+      lastBarrierNormalZ = railRes.outNormalZ;
+    } else {
+      barrierContactSide = 0;
+      barrierContactTime = 0;
+    }
+
     // 6. Genuine Physical Drift Detection with Hysteresis
     const postFx = Math.sin(yaw);
     const postFz = Math.cos(yaw);
@@ -675,6 +800,20 @@ export function stepCar(
         reversing: false,
         driftFactor: 0,
         slipAngle: 0,
+        inGutter: false,
+        gutterFactor: 0,
+        gutterMode: 'none',
+        gutterSide: 0,
+        gutterWheelMask: 0,
+        gutterSuspensionDrop: 0,
+        barrierContactSide: 0,
+        barrierContactTime: 0,
+        barrierNormalVel: 0,
+        barrierTangentVel: 0,
+        lastBarrierSpeedLoss: 0,
+        lastBarrierImpactSeverity: 0,
+        lastBarrierNormalX: 0,
+        lastBarrierNormalZ: 0,
       },
       hitBoostPad: false,
       hitBarrier: false,
@@ -682,28 +821,8 @@ export function stepCar(
     };
   }
 
-  // Guardrail / retaining wall collision (elevation-aware lookup prevents switchback cross-snap!)
+  // Final continuous 3D road surface lookup + open point-to-point route end-cap barriers
   let surfFinal = sampleTrackSurface(track, x, z, trackIndex, y);
-  const maxLat = Math.max(track.halfWidth, surfFinal.halfWidth) - CAR_RADIUS;
-  let hitBarrier = false;
-
-  if (Math.abs(surfFinal.lateral) > maxLat) {
-    hitBarrier = true;
-    const sign = surfFinal.lateral >= 0 ? 1 : -1;
-    const penetration = Math.abs(surfFinal.lateral) - maxLat;
-    x -= surfFinal.nx * sign * penetration;
-    z -= surfFinal.nz * sign * penetration;
-
-    const vn = vx * surfFinal.nx + vz * surfFinal.nz;
-    if (vn * sign > 0) {
-      vx -= (1 + PHYSICS_TUNING.barrierRestitution) * vn * surfFinal.nx;
-      vz -= (1 + PHYSICS_TUNING.barrierRestitution) * vn * surfFinal.nz;
-    }
-    vx *= PHYSICS_TUNING.barrierSpeedKeep;
-    vz *= PHYSICS_TUNING.barrierSpeedKeep;
-    yawRate *= 0.5;
-    surfFinal = sampleTrackSurface(track, x, z, surfFinal.index, y);
-  }
 
   // Open point-to-point route end-cap barriers (staging start wall & finish runoff stop)
   if (!track.isClosed) {
@@ -811,6 +930,19 @@ export function stepCar(
       slipstream,
       inGutter,
       gutterFactor,
+      gutterMode,
+      gutterSide,
+      gutterWheelMask,
+      gutterSuspensionDrop,
+      wheelSurfaces,
+      barrierContactSide,
+      barrierContactTime,
+      barrierNormalVel,
+      barrierTangentVel,
+      lastBarrierSpeedLoss: stepBarrierSpeedLoss,
+      lastBarrierImpactSeverity: stepBarrierImpactSeverity,
+      lastBarrierNormalX,
+      lastBarrierNormalZ,
       trackIndex: surfFinal.index,
     },
     hitBoostPad,
