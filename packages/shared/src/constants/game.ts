@@ -61,7 +61,7 @@ export type SpoilerStyle = (typeof SPOILER_STYLES)[number];
 export const HEADLIGHT_TINTS = ['warm', 'xenon', 'amber-fog'] as const;
 export type HeadlightTint = (typeof HEADLIGHT_TINTS)[number];
 
-export const TIME_OF_DAY_OPTIONS = ['midnight', 'twilight', 'overcast'] as const;
+export const TIME_OF_DAY_OPTIONS = ['midnight', 'twilight', 'overcast', 'daylight'] as const;
 export type TimeOfDay = (typeof TIME_OF_DAY_OPTIONS)[number];
 
 export const WEATHER_OPTIONS = ['clear', 'light-rain', 'heavy-rain', 'fog', 'snow'] as const;

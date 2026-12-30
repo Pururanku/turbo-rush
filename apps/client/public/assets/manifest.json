@@ -1,0 +1,265 @@
+{
+  "version": "2.0.0",
+  "generatedAt": "2026-12-30T09:49:41.324Z",
+  "license": "MIT",
+  "vehicles": [
+    {
+      "id": "hachiro",
+      "heroUrl": "/assets/models/vehicles/hachiro.glb",
+      "lodUrl": "/assets/models/vehicles/hachiro_lod.glb",
+      "heroBytes": 728604,
+      "heroTriangles": 16392,
+      "lodBytes": 381864,
+      "lodTriangles": 7848,
+      "license": "MIT (Original project-authored parametric GLB)"
+    },
+    {
+      "id": "kage",
+      "heroUrl": "/assets/models/vehicles/kage.glb",
+      "lodUrl": "/assets/models/vehicles/kage_lod.glb",
+      "heroBytes": 769640,
+      "heroTriangles": 17604,
+      "lodBytes": 422716,
+      "lodTriangles": 9056,
+      "license": "MIT (Original project-authored parametric GLB)"
+    },
+    {
+      "id": "raijin",
+      "heroUrl": "/assets/models/vehicles/raijin.glb",
+      "lodUrl": "/assets/models/vehicles/raijin_lod.glb",
+      "heroBytes": 863684,
+      "heroTriangles": 20420,
+      "lodBytes": 516796,
+      "lodTriangles": 11872,
+      "license": "MIT (Original project-authored parametric GLB)"
+    },
+    {
+      "id": "kitsune",
+      "heroUrl": "/assets/models/vehicles/kitsune.glb",
+      "lodUrl": "/assets/models/vehicles/kitsune_lod.glb",
+      "heroBytes": 734728,
+      "heroTriangles": 16496,
+      "lodBytes": 387484,
+      "lodTriangles": 7940,
+      "license": "MIT (Original project-authored parametric GLB)"
+    },
+    {
+      "id": "hayate",
+      "heroUrl": "/assets/models/vehicles/hayate.glb",
+      "lodUrl": "/assets/models/vehicles/hayate_lod.glb",
+      "heroBytes": 788128,
+      "heroTriangles": 17908,
+      "lodBytes": 441180,
+      "lodTriangles": 9360,
+      "license": "MIT (Original project-authored parametric GLB)"
+    },
+    {
+      "id": "shiden",
+      "heroUrl": "/assets/models/vehicles/shiden.glb",
+      "lodUrl": "/assets/models/vehicles/shiden_lod.glb",
+      "heroBytes": 878512,
+      "heroTriangles": 20652,
+      "lodBytes": 531620,
+      "lodTriangles": 12104,
+      "license": "MIT (Original project-authored parametric GLB)"
+    },
+    {
+      "id": "enso",
+      "heroUrl": "/assets/models/vehicles/enso.glb",
+      "lodUrl": "/assets/models/vehicles/enso_lod.glb",
+      "heroBytes": 742388,
+      "heroTriangles": 16760,
+      "lodBytes": 448588,
+      "lodTriangles": 9392,
+      "license": "MIT (Original project-authored parametric GLB)"
+    }
+  ],
+  "textures": [
+    {
+      "file": "asphalt_albedo.png",
+      "url": "/assets/textures/asphalt_albedo.png",
+      "bytes": 1356930,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "asphalt_ao.png",
+      "url": "/assets/textures/asphalt_ao.png",
+      "bytes": 221766,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "asphalt_normal.png",
+      "url": "/assets/textures/asphalt_normal.png",
+      "bytes": 781656,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "asphalt_roughness.png",
+      "url": "/assets/textures/asphalt_roughness.png",
+      "bytes": 199758,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "asphalt_wet_roughness.png",
+      "url": "/assets/textures/asphalt_wet_roughness.png",
+      "bytes": 55676,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "bark_albedo.png",
+      "url": "/assets/textures/bark_albedo.png",
+      "bytes": 166987,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "bark_normal.png",
+      "url": "/assets/textures/bark_normal.png",
+      "bytes": 668981,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "car_contact_shadow.png",
+      "url": "/assets/textures/car_contact_shadow.png",
+      "bytes": 5364,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "carbon_albedo.png",
+      "url": "/assets/textures/carbon_albedo.png",
+      "bytes": 6399,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "carbon_normal.png",
+      "url": "/assets/textures/carbon_normal.png",
+      "bytes": 7973,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "cliff_rock_albedo.png",
+      "url": "/assets/textures/cliff_rock_albedo.png",
+      "bytes": 1335368,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "cliff_rock_normal.png",
+      "url": "/assets/textures/cliff_rock_normal.png",
+      "bytes": 470195,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "cliff_rock_roughness.png",
+      "url": "/assets/textures/cliff_rock_roughness.png",
+      "bytes": 35933,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "foliage_bamboo.png",
+      "url": "/assets/textures/foliage_bamboo.png",
+      "bytes": 87928,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "foliage_cedar.png",
+      "url": "/assets/textures/foliage_cedar.png",
+      "bytes": 178903,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "foliage_fern.png",
+      "url": "/assets/textures/foliage_fern.png",
+      "bytes": 152950,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "foliage_maple.png",
+      "url": "/assets/textures/foliage_maple.png",
+      "bytes": 191809,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "foliage_pine.png",
+      "url": "/assets/textures/foliage_pine.png",
+      "bytes": 142586,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "guardrail_albedo.png",
+      "url": "/assets/textures/guardrail_albedo.png",
+      "bytes": 163983,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "guardrail_normal.png",
+      "url": "/assets/textures/guardrail_normal.png",
+      "bytes": 238388,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "guardrail_roughness.png",
+      "url": "/assets/textures/guardrail_roughness.png",
+      "bytes": 65987,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "headlight_projection.png",
+      "url": "/assets/textures/headlight_projection.png",
+      "bytes": 30573,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "smoke_puff.png",
+      "url": "/assets/textures/smoke_puff.png",
+      "bytes": 24880,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "terrain_forest_albedo.png",
+      "url": "/assets/textures/terrain_forest_albedo.png",
+      "bytes": 297523,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "terrain_forest_normal.png",
+      "url": "/assets/textures/terrain_forest_normal.png",
+      "bytes": 485631,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "terrain_forest_roughness.png",
+      "url": "/assets/textures/terrain_forest_roughness.png",
+      "bytes": 194471,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "tire_tread_albedo.png",
+      "url": "/assets/textures/tire_tread_albedo.png",
+      "bytes": 161743,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "tire_tread_normal.png",
+      "url": "/assets/textures/tire_tread_normal.png",
+      "bytes": 649855,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "workshop_floor_albedo.png",
+      "url": "/assets/textures/workshop_floor_albedo.png",
+      "bytes": 1179401,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "workshop_floor_normal.png",
+      "url": "/assets/textures/workshop_floor_normal.png",
+      "bytes": 222072,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    },
+    {
+      "file": "workshop_floor_roughness.png",
+      "url": "/assets/textures/workshop_floor_roughness.png",
+      "bytes": 47055,
+      "license": "MIT (Original project-synthesized PBR texture)"
+    }
+  ]
+}

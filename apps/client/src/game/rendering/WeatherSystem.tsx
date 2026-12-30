@@ -3,10 +3,13 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { InstancedMesh, Object3D } from 'three';
 import type { WeatherType } from '@turbo-rush/shared';
 import type { GraphicsPreset } from '../../stores/useSettingsStore';
+import { getSmokePuffTexture } from '../assets/pbrTextures';
 
 /**
- * Synchronized dynamic weather precipitation particles (light rain, heavy rain, snow).
- * Graphics preset scales particle density ONLY — authoritative traction is identical for all players.
+ * Refined semi-realistic dynamic weather precipitation:
+ * - Natural fine wind-angled rain streaks (light-rain / heavy-rain)
+ * - Soft drifting snow flakes (snow)
+ * Scaled cleanly by graphics preset without altering authoritative multiplayer physics.
  */
 export function WeatherSystem({
   weather,
@@ -18,6 +21,7 @@ export function WeatherSystem({
   const { camera } = useThree();
   const meshRef = useRef<InstancedMesh>(null);
   const dummy = useMemo(() => new Object3D(), []);
+  const snowTex = useMemo(() => getSmokePuffTexture(), []);
 
   const isRain = weather === 'light-rain' || weather === 'heavy-rain';
   const isSnow = weather === 'snow';
@@ -25,9 +29,10 @@ export function WeatherSystem({
 
   const count = useMemo(() => {
     if (!active) return 0;
-    const base = weather === 'heavy-rain' ? 750 : weather === 'snow' ? 520 : 380;
-    const mult = preset === 'low' ? 0.35 : preset === 'medium' ? 0.65 : preset === 'high' ? 1.0 : 1.3;
-    return Math.max(80, Math.round(base * mult));
+    const base = weather === 'heavy-rain' ? 920 : weather === 'snow' ? 620 : 460;
+    const mult =
+      preset === 'low' ? 0.35 : preset === 'medium' ? 0.68 : preset === 'high' ? 1.0 : 1.3;
+    return Math.max(90, Math.round(base * mult));
   }, [active, weather, preset]);
 
   const seeds = useMemo(() => {
@@ -38,10 +43,10 @@ export function WeatherSystem({
       return s / 0xffffffff;
     };
     for (let i = 0; i < count; i++) {
-      arr[i * 4] = (rng() - 0.5) * 76; // x offset around camera
-      arr[i * 4 + 1] = rng() * 34; // y height cycle
-      arr[i * 4 + 2] = (rng() - 0.5) * 76; // z offset around camera
-      arr[i * 4 + 3] = 0.75 + rng() * 0.5; // fall speed multiplier
+      arr[i * 4] = (rng() - 0.5) * 74;
+      arr[i * 4 + 1] = rng() * 34;
+      arr[i * 4 + 2] = (rng() - 0.5) * 74;
+      arr[i * 4 + 3] = 0.78 + rng() * 0.45;
     }
     return arr;
   }, [count]);
@@ -54,7 +59,7 @@ export function WeatherSystem({
     const cx = camera.position.x;
     const cy = camera.position.y;
     const cz = camera.position.z;
-    const fallSpeed = weather === 'heavy-rain' ? 46 : weather === 'light-rain' ? 34 : 6.5;
+    const fallSpeed = weather === 'heavy-rain' ? 52 : weather === 'light-rain' ? 38 : 5.2;
 
     for (let i = 0; i < count; i++) {
       const ox = seeds[i * 4];
@@ -62,17 +67,18 @@ export function WeatherSystem({
       const oz = seeds[i * 4 + 2];
       const sp = seeds[i * 4 + 3];
 
-      const yCycle = ((oy - t * fallSpeed * sp) % 34 + 34) % 34;
-      const swayX = isSnow ? Math.sin(t * 2.1 + i) * 1.4 : 0;
-      const swayZ = isSnow ? Math.cos(t * 1.7 + i) * 1.4 : 0;
+      const yCycle = (((oy - t * fallSpeed * sp) % 34) + 34) % 34;
+      const windDrift = isRain ? (34 - yCycle) * 0.08 : Math.sin(t * 1.9 + i) * 1.5;
+      const swayZ = isSnow ? Math.cos(t * 1.5 + i) * 1.4 : 0;
 
-      dummy.position.set(cx + ox + swayX, cy - 6 + yCycle, cz + oz + swayZ);
+      dummy.position.set(cx + ox + windDrift, cy - 6 + yCycle, cz + oz + swayZ);
       if (isRain) {
-        dummy.rotation.set(0.14, 0, 0.08);
-        dummy.scale.set(1, weather === 'heavy-rain' ? 1.45 : 1.0, 1);
+        dummy.rotation.set(0.11, 0, -0.09);
+        dummy.scale.set(1, weather === 'heavy-rain' ? 1.55 : 1.15, 1);
       } else {
-        dummy.rotation.set(t + i, t * 0.8 + i, 0);
-        dummy.scale.set(1, 1, 1);
+        dummy.quaternion.copy(camera.quaternion);
+        const s = 0.14 + (sp - 0.78) * 0.25;
+        dummy.scale.set(s, s, s);
       }
       dummy.updateMatrix();
       mesh.setMatrixAt(i, dummy.matrix);
@@ -83,16 +89,22 @@ export function WeatherSystem({
   if (!active || count === 0) return null;
 
   return (
-    <instancedMesh ref={meshRef} args={[undefined, undefined, count]} frustumCulled={false}>
+    <instancedMesh
+      key={`weather-${weather}-${count}`}
+      ref={meshRef}
+      args={[undefined, undefined, count]}
+      frustumCulled={false}
+    >
       {isRain ? (
-        <boxGeometry args={[0.032, 1.35, 0.032]} />
+        <boxGeometry args={[0.014, 1.45, 0.014]} />
       ) : (
-        <octahedronGeometry args={[0.13, 0]} />
+        <planeGeometry args={[1, 1]} />
       )}
       <meshBasicMaterial
-        color={isRain ? '#CBE2FF' : '#F4F7FC'}
+        map={isSnow ? snowTex : undefined}
+        color={isRain ? '#D4E6FA' : '#F4F8FF'}
         transparent
-        opacity={weather === 'heavy-rain' ? 0.58 : isRain ? 0.42 : 0.82}
+        opacity={weather === 'heavy-rain' ? 0.44 : isRain ? 0.32 : 0.78}
         depthWrite={false}
       />
     </instancedMesh>

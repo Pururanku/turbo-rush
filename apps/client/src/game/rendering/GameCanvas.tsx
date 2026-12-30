@@ -1,4 +1,4 @@
-import { useMemo, useRef } from 'react';
+import { lazy, Suspense, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Stars } from '@react-three/drei';
 import { PerspectiveCamera, type Group } from 'three';
@@ -19,73 +19,15 @@ import { CockpitInterior } from '../vehicles/CockpitInterior';
 import { useCameraUpdater, type PhotoModeConfig } from '../cameras/CameraRig';
 import type { VisualVehicleTransform } from '../cameras/chaseCameraSolver';
 import { Effects } from './Effects';
+import { PBR_ATMOSPHERE, SceneEnvironment } from './SceneEnvironment';
 import { SpeedLines } from './SpeedLines';
 import { TireSmoke } from './TireSmoke';
 import { SkidMarks } from './SkidMarks';
 import { PhysicsVectors } from './PhysicsVectors';
 import { WeatherSystem } from './WeatherSystem';
-import { RapierProps } from '../physics/RapierProps';
-
-const ATMOSPHERE: Record<
-  TimeOfDay,
-  {
-    sky: string;
-    fogColor: string;
-    fogNear: number;
-    fogFar: number;
-    hemiSky: string;
-    hemiGround: string;
-    hemiInt: number;
-    dirColor: string;
-    dirInt: number;
-    ambInt: number;
-    showStars: boolean;
-    showMoon: boolean;
-  }
-> = {
-  midnight: {
-    sky: '#111A2E',
-    fogColor: '#131D33',
-    fogNear: 120,
-    fogFar: 680,
-    hemiSky: '#7C9AC7',
-    hemiGround: '#1D2926',
-    hemiInt: 1.05,
-    dirColor: '#CFE2FF',
-    dirInt: 1.25,
-    ambInt: 0.45,
-    showStars: true,
-    showMoon: true,
-  },
-  twilight: {
-    sky: '#2B213A',
-    fogColor: '#3A2940',
-    fogNear: 125,
-    fogFar: 700,
-    hemiSky: '#F0A875',
-    hemiGround: '#242936',
-    hemiInt: 1.15,
-    dirColor: '#FFD6A5',
-    dirInt: 1.45,
-    ambInt: 0.48,
-    showStars: true,
-    showMoon: false,
-  },
-  overcast: {
-    sky: '#5C6970',
-    fogColor: '#66747A',
-    fogNear: 95,
-    fogFar: 560,
-    hemiSky: '#DCE6EB',
-    hemiGround: '#32423A',
-    hemiInt: 1.35,
-    dirColor: '#F3F6F8',
-    dirInt: 1.15,
-    ambInt: 0.65,
-    showStars: false,
-    showMoon: false,
-  },
-};
+const LazyRapierProps = lazy(() =>
+  import('../physics/RapierProps').then((m) => ({ default: m.RapierProps })),
+);
 
 function CarsAndCameraLayer({
   controller,
@@ -108,6 +50,7 @@ function CarsAndCameraLayer({
   const localVisualRef = useRef<VisualVehicleTransform | null>(null);
   const cars = controller.getRenderCars();
   const preset = useSettingsStore((s) => s.graphicsPreset);
+  const renderStyle = useSettingsStore((s) => s.renderStyle);
   const toonOutlines = useSettingsStore((s) => s.toonOutlines);
   const headlightQuality = useSettingsStore((s) => s.headlightQuality);
   const cameraMode = useSettingsStore((s) => s.cameraMode);
@@ -120,14 +63,8 @@ function CarsAndCameraLayer({
   const cockpitEnabled =
     cameraMode === 'cockpit' && !cinematicCamera && !photoConfig?.active;
 
-  useFrame(({ clock, camera, gl }, delta) => {
+  useFrame(({ clock, camera }, delta) => {
     const dt = Math.min(delta, 0.1);
-
-    // Apply photo-mode exposure live without recreating renderer
-    const desiredExp = photoConfig?.active ? photoConfig.exposure : 1.0;
-    if (Math.abs(gl.toneMappingExposure - desiredExp) > 0.005) {
-      gl.toneMappingExposure = desiredExp;
-    }
 
     // 1. Advance sub-tick visual interpolation & smooth reconciliation decay
     controller.updateRender(dt);
@@ -229,55 +166,60 @@ function CarsAndCameraLayer({
 
   return (
     <group>
-      {cars.map((car: RenderCarState) => (
-        <group
-          key={car.id}
-          ref={(el) => {
-            if (el) carRefs.current.set(car.id, el);
-            else carRefs.current.delete(car.id);
-          }}
-        >
+      {cars.map((car: RenderCarState) => {
+        const isHeroCar = car.id === followedCar?.id;
+        return (
           <group
+            key={car.id}
             ref={(el) => {
-              if (el) exteriorRefs.current.set(car.id, el);
-              else exteriorRefs.current.delete(car.id);
+              if (el) carRefs.current.set(car.id, el);
+              else carRefs.current.delete(car.id);
             }}
           >
-            <CarVisual
+            <group
+              ref={(el) => {
+                if (el) exteriorRefs.current.set(car.id, el);
+                else exteriorRefs.current.delete(car.id);
+              }}
+            >
+              <CarVisual
+                vehicleId={car.vehicleId}
+                color={car.color}
+                vinyl={car.vinyl}
+                wheelStyle={car.wheelStyle}
+                spoilerStyle={car.spoilerStyle}
+                headlightTint={car.headlightTint}
+                nickname={car.nickname}
+                showTag={!isHeroCar && preset !== 'low' && !photoConfig?.active}
+                isLocal={isHeroCar}
+                timeOfDay={timeOfDay}
+                outlinesEnabled={toonOutlines}
+                renderStyle={renderStyle}
+                headlightQuality={headlightQuality}
+                useLod={preset === 'low' && !isHeroCar}
+                hideForCockpit={false}
+                getLiveState={() => {
+                  const live = controller.getRenderCars().find((r) => r.id === car.id);
+                  return live
+                    ? {
+                        state: live.state,
+                        steerAngle: live.steerAngle,
+                        wheelSpin: live.wheelSpin,
+                      }
+                    : null;
+                }}
+              />
+            </group>
+            <CockpitInterior
+              controller={controller}
               vehicleId={car.vehicleId}
               color={car.color}
-              vinyl={car.vinyl}
-              wheelStyle={car.wheelStyle}
-              spoilerStyle={car.spoilerStyle}
-              headlightTint={car.headlightTint}
-              nickname={car.nickname}
-              showTag={car.id !== followedCar?.id && preset !== 'low' && !photoConfig?.active}
-              isLocal={car.id === followedCar?.id}
-              timeOfDay={timeOfDay}
-              outlinesEnabled={toonOutlines}
-              headlightQuality={headlightQuality}
-              hideForCockpit={false}
-              getLiveState={() => {
-                const live = controller.getRenderCars().find((r) => r.id === car.id);
-                return live
-                  ? {
-                      state: live.state,
-                      steerAngle: live.steerAngle,
-                      wheelSpin: live.wheelSpin,
-                    }
-                  : null;
-              }}
+              cockpitEnabled={cockpitEnabled}
+              isLocalCar={isHeroCar}
             />
           </group>
-          <CockpitInterior
-            controller={controller}
-            vehicleId={car.vehicleId}
-            color={car.color}
-            cockpitEnabled={cockpitEnabled}
-            isLocalCar={car.id === followedCar?.id}
-          />
-        </group>
-      ))}
+        );
+      })}
     </group>
   );
 }
@@ -311,6 +253,7 @@ export function GameCanvas({
       : timeOfDay;
   const effectiveWeather: WeatherType = weather ?? controller.weather ?? 'clear';
   const showVfx = photoConfig?.active ? photoConfig.showVfx : true;
+  const isCinematicDofContext = Boolean(cinematicCamera || photoConfig?.active);
 
   const skyAnchor = useMemo(() => {
     const samples = controller.track.samples;
@@ -326,33 +269,50 @@ export function GameCanvas({
     return { cx: sumX / n, cz: sumZ / n, maxY };
   }, [controller.track]);
 
-  const atmo = ATMOSPHERE[effectiveTime];
+  const atmo = PBR_ATMOSPHERE[effectiveTime] ?? PBR_ATMOSPHERE.midnight;
 
-  // Weather-adjusted fog visibility (mountain fog stays atmospheric yet drivable)
+  // Weather-adjusted atmospheric fog visibility (realistic layered mountain mist)
   let fogNear = atmo.fogNear;
   let fogFar = atmo.fogFar;
   let fogColor = atmo.fogColor;
   let skyColor = atmo.sky;
   if (effectiveWeather === 'fog') {
-    fogNear = 18;
-    fogFar = 165;
-    fogColor = effectiveTime === 'overcast' ? '#8B98A2' : '#263447';
+    fogNear = 20;
+    fogFar = 175;
+    fogColor =
+      effectiveTime === 'daylight'
+        ? '#B7C8D4'
+        : effectiveTime === 'overcast'
+          ? '#8B98A2'
+          : '#263447';
     skyColor = fogColor;
   } else if (effectiveWeather === 'heavy-rain') {
-    fogNear = 48;
+    fogNear = 46;
     fogFar = 320;
-    fogColor = effectiveTime === 'overcast' ? '#4F5C66' : '#101A2B';
+    fogColor =
+      effectiveTime === 'daylight'
+        ? '#647686'
+        : effectiveTime === 'overcast'
+          ? '#4F5C66'
+          : '#101A2B';
   } else if (effectiveWeather === 'light-rain') {
-    fogNear = 82;
+    fogNear = 80;
     fogFar = 470;
   } else if (effectiveWeather === 'snow') {
-    fogNear = 58;
-    fogFar = 380;
-    fogColor = effectiveTime === 'overcast' ? '#92A2B2' : '#1D293E';
+    fogNear = 56;
+    fogFar = 370;
+    fogColor =
+      effectiveTime === 'daylight' || effectiveTime === 'overcast' ? '#A4B4C2' : '#1D293E';
   }
 
   const dpr: [number, number] =
-    preset === 'low' ? [1, 1] : preset === 'medium' ? [1, 1.35] : preset === 'high' ? [1, 1.75] : [1, 2];
+    preset === 'low'
+      ? [1, 1]
+      : preset === 'medium'
+        ? [1, 1.35]
+        : preset === 'high'
+          ? [1, 1.75]
+          : [1, 2];
 
   return (
     <Canvas
@@ -372,22 +332,22 @@ export function GameCanvas({
         <fog attach="fog" args={[fogColor, fogNear, fogFar]} />
       )}
 
-      <hemisphereLight args={[atmo.hemiSky, atmo.hemiGround, atmo.hemiInt]} />
-      <directionalLight
-        position={[skyAnchor.cx + 220, skyAnchor.maxY + 260, skyAnchor.cz + 140]}
-        intensity={effectiveWeather === 'heavy-rain' ? atmo.dirInt * 0.72 : atmo.dirInt}
-        color={atmo.dirColor}
-        castShadow={shadowsEnabled}
+      {/* Physically Based Lighting, HDR PMREM Reflections & Tracking Shadow Frustum */}
+      <SceneEnvironment
+        mode={effectiveTime}
+        weather={effectiveWeather}
+        controller={controller}
+        followCarId={followCarId}
+        exposureOverride={photoConfig?.active ? photoConfig.exposure : null}
       />
-      <ambientLight intensity={atmo.ambInt} />
 
       {atmo.showStars && effectiveWeather === 'clear' && (
         <group position={[skyAnchor.cx, skyAnchor.maxY + 80, skyAnchor.cz]}>
           <Stars
             radius={1150}
             depth={180}
-            count={preset === 'low' ? 600 : 1600}
-            factor={4.5}
+            count={preset === 'low' ? 600 : 1800}
+            factor={4.2}
             fade
           />
         </group>
@@ -395,8 +355,24 @@ export function GameCanvas({
 
       {atmo.showMoon && effectiveWeather !== 'fog' && effectiveWeather !== 'heavy-rain' && (
         <mesh position={[skyAnchor.cx + 420, skyAnchor.maxY + 340, skyAnchor.cz - 780]}>
-          <sphereGeometry args={[36, 18, 18]} />
-          <meshBasicMaterial color="#F7F1DF" toneMapped={false} />
+          <sphereGeometry args={[34, 24, 24]} />
+          <meshBasicMaterial color="#F8F3E4" toneMapped={false} />
+        </mesh>
+      )}
+
+      {atmo.showSun && effectiveWeather !== 'fog' && effectiveWeather !== 'heavy-rain' && (
+        <mesh
+          position={[
+            skyAnchor.cx + (effectiveTime === 'twilight' ? 540 : 420),
+            skyAnchor.maxY + (effectiveTime === 'twilight' ? 140 : 460),
+            skyAnchor.cz - 760,
+          ]}
+        >
+          <sphereGeometry args={[42, 24, 24]} />
+          <meshBasicMaterial
+            color={effectiveTime === 'twilight' ? '#FFB56B' : '#FFF7DC'}
+            toneMapped={false}
+          />
         </mesh>
       )}
 
@@ -415,7 +391,11 @@ export function GameCanvas({
         timeOfDay={effectiveTime}
         densityMultiplier={vegetationDensity}
       />
-      {preset !== 'low' && <RapierProps controller={controller} />}
+      {preset !== 'low' && (
+        <Suspense fallback={null}>
+          <LazyRapierProps controller={controller} />
+        </Suspense>
+      )}
       <CarsAndCameraLayer
         controller={controller}
         timeOfDay={effectiveTime}
@@ -425,10 +405,19 @@ export function GameCanvas({
       />
       <PhysicsVectors controller={controller} />
       <SkidMarks controller={controller} enabled={particlesEnabled && showVfx} />
-      <TireSmoke controller={controller} preset={preset} enabled={particlesEnabled && showVfx} />
+      <TireSmoke
+        controller={controller}
+        preset={preset}
+        weather={effectiveWeather}
+        enabled={particlesEnabled && showVfx}
+      />
       {showVfx && <WeatherSystem weather={effectiveWeather} preset={preset} />}
       {showVfx && <SpeedLines controller={controller} />}
-      <Effects controller={controller} onPerfSample={onPerfSample} />
+      <Effects
+        controller={controller}
+        enableDof={isCinematicDofContext}
+        onPerfSample={onPerfSample}
+      />
     </Canvas>
   );
 }

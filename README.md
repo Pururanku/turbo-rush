@@ -1,36 +1,47 @@
-# TURBO RUSH: MIDNIGHT PASS — Japanese Touge 3D Multiplayer Racing
+# TURBO RUSH: MIDNIGHT PASS — Semi-Realistic Japanese Touge 3D Multiplayer Racing
 
-**Turbo Rush: Midnight Pass** (`黒山峠`) is an original browser-based cel-shaded 3D Japanese mountain touge multiplayer racing game inspired by late-1990s and early-2000s automotive anime culture. Built with **Three.js / React Three Fiber (WebGL2)**, **Rapier Physics**, and an authoritative **Node.js + Socket.IO** game server for **Lab 4 — In-Browser Graphics & Multiplayer Loop**.
+**Turbo Rush: Midnight Pass** (`黒山峠`) is an original browser-based semi-realistic 3D Japanese mountain touge multiplayer racing game combining physically based automotive rendering (with an optional **Classic Anime** preset) and the atmosphere of late-1990s mountain street racing. Built with **Three.js / React Three Fiber (WebGL2)**, **Rapier Physics**, and an authoritative **Node.js + Socket.IO** game server for **Lab 4 — In-Browser Graphics & Multiplayer Loop**.
 
 ---
 
-## Verified Visual Acceptance Screenshots (14-Shot Expansion Showcase)
+## Next-Generation Semi-Realistic Graphics Overhaul (Before vs. After)
+
+| Scene | Before (Primitive Extruded Cel-Shaded) | After (Sculpted PBR GLB + HDRI + Botanical Foliage) |
+|---|---|---|
+| **Main Menu Overlook** | ![Before Menu](docs/screenshots/before/01-main-menu-overlook.png) | ![After Menu](docs/screenshots/v2-01-main-menu.png) |
+| **Garage 4-Car Showcase** | ![Before Showcase](docs/screenshots/before/exp-04-new-vehicles-showcase.png) | ![After Showcase](docs/screenshots/v2-05-garage-showcase.png) |
+| **Tuner Workshop Single Car** | ![Before Garage](docs/screenshots/before/exp-03-garage-lineup.png) | ![After Garage](docs/screenshots/v2-05a-garage-single-raijin.png) |
+| **Cockpit Camera** | ![Before Cockpit](docs/screenshots/before/exp-08-cockpit-camera.png) | ![After Cockpit](docs/screenshots/v2-06-cockpit-camera.png) |
+| **Wet Weather Racing** | ![Before Rain](docs/screenshots/before/exp-09-rain-driving.png) | ![After Wet Asphalt](docs/screenshots/v2-11-wet-asphalt.png) |
+| **Headlight Illumination** | ![Before Headlights](docs/screenshots/before/08-headlight-illumination.png) | ![After Headlights](docs/screenshots/v2-12-headlight-illumination.png) |
+
+### Full Semi-Realistic Visual Inspection Gallery
+
+| Vehicle Front-3/4 | Vehicle Rear-3/4 (Quad LED & Diffuser) | Vehicle Side Profile (Arches & Calipers) |
+|---|---|---|
+| ![Vehicle Front](docs/screenshots/v2-02-vehicle-front.png) | ![Vehicle Rear](docs/screenshots/v2-03-vehicle-rear.png) | ![Vehicle Side](docs/screenshots/v2-04-vehicle-side.png) |
+
+| Daytime Mountain Racing | Nighttime Mountain Racing | Forest & Drifting Section |
+|---|---|---|
+| ![Daytime Racing](docs/screenshots/v2-07-daytime-racing.png) | ![Nighttime Racing](docs/screenshots/v2-08-nighttime-racing.png) | ![Forest Section](docs/screenshots/v2-10-forest-section.png) |
+
+| Hairpin Drifting | Multiplayer Midnight Race | Cinematic Replay Theater |
+|---|---|---|
+| ![Hairpin Corner](docs/screenshots/v2-09-hairpin-corner.png) | ![Multiplayer Racing](docs/screenshots/v2-13-multiplayer-racing.png) | ![Cinematic Replay](docs/screenshots/v2-14-cinematic-replay.png) |
+
+---
+
+## Previous Expansion & Multiplayer UI Showcase
 
 | 1. Public Room Browser (Private Rooms Isolated) | 2. Multiplayer Lobby (Invites, Spectators, Voting & Chat) |
 |---|---|
 | ![Public Room Browser](docs/screenshots/exp-01-public-room-browser.png) | ![Multiplayer Lobby](docs/screenshots/exp-02-multiplayer-lobby.png) |
 
-| 3. Expanded 7-Car Garage Lineup & Customization | 4. New Vehicles Showcase (Kitsune, Hayate, Shiden, Enso) |
+| 3. Live Multiplayer Spectator Interface | 4. In-Game Photo Mode Studio (WebGL2 PNG Export) |
 |---|---|
-| ![Expanded Garage](docs/screenshots/exp-03-garage-lineup.png) | ![New Vehicles Showcase](docs/screenshots/exp-04-new-vehicles-showcase.png) |
+| ![Spectator Interface](docs/screenshots/exp-05-spectator-interface.png) | ![Photo Mode](docs/screenshots/exp-07-photo-mode.png) |
 
-| 5. Live Multiplayer Spectator Interface | 6. Cinematic Replay Theater (7 Cameras, 0.25x–2x) |
-|---|---|
-| ![Spectator Interface](docs/screenshots/exp-05-spectator-interface.png) | ![Cinematic Replay](docs/screenshots/exp-06-cinematic-replay.png) |
-
-| 7. In-Game Photo Mode Studio (WebGL2 PNG Export) | 8. Functional RHD Cockpit Camera & Rearview Mirror |
-|---|---|
-| ![Photo Mode](docs/screenshots/exp-07-photo-mode.png) | ![Cockpit Camera](docs/screenshots/exp-08-cockpit-camera.png) |
-
-| 9. Synchronized Heavy Rain Driving | 10. Atmospheric Mountain Fog Descent |
-|---|---|
-| ![Rain Driving](docs/screenshots/exp-09-rain-driving.png) | ![Mountain Fog](docs/screenshots/exp-10-mountain-fog.png) |
-
-| 11. Aerodynamic Slipstream Drafting | 12. Inner-Hairpin Gutter Cornering |
-|---|---|
-| ![Slipstream Activation](docs/screenshots/exp-11-slipstream-activation.png) | ![Gutter Cornering](docs/screenshots/exp-12-gutter-cornering.png) |
-
-| 13. Synchronized Race Introduction Cinematic | 14. Podium Results & Watch Replay |
+| 5. Synchronized Race Introduction Cinematic | 6. Podium Results & Watch Replay |
 |---|---|
 | ![Race Introduction](docs/screenshots/exp-13-race-introduction.png) | ![Final Race Results](docs/screenshots/exp-14-final-race-results.png) |
 
@@ -40,7 +51,7 @@
 
 | Requirement | Implementation in Turbo Rush |
 |---|---|
-| WebGL / WebGL2 in-browser 3D graphics | Custom Three.js cel-shading pipeline (3/4-band `DataTexture` toon ramps, selective inverted-hull outlines, volumetric headlights, 3D elevation courses, dynamic rain/snow/fog, RHD 3D cockpit, WebGL2 guard) |
+| WebGL / WebGL2 in-browser 3D graphics | Semi-realistic PBR Three.js pipeline (14 sculpted `.glb` vehicles + LODs, `MeshPhysicalMaterial` metallic clearcoat paint, HDR PMREM `<Environment>` reflections, ACES Filmic tone mapping, 31 PBR normal/roughness/AO/foliage maps, wet puddle reflections, soft projector headlights, botanical Japanese forest, 3D elevation courses, optional **Classic Anime** mode, RHD 3D cockpit, WebGL2 guard) |
 | Genuine real-time multiplayer connections | Authoritative Express + Socket.IO server (`30 Hz` simulation, `15 Hz` state snapshots), client-side prediction, server reconciliation, remote interpolation, automatic token reconnection, and host migration |
 | Separate computers / browsers | Public Room Browser + Private 6-character codes, shareable `/?join=CODE` invitation links, dedicated spectator slots, CORS-configured cloud deployment (Vercel + Render), and single-port LAN host mode (`0.0.0.0`) |
 | Ready for video demonstration | Complete 12-segment team script in [docs/DEMO_GUIDE.md](docs/DEMO_GUIDE.md), Cinematic Replay Theater, Photo Mode, and live Solo / Multiplayer touge runs |
@@ -86,7 +97,7 @@
 - **Frontend:** React 19, TypeScript 5, Vite 6, Three.js, React Three Fiber 9, React Three Drei 10, `@react-three/postprocessing`, `@react-three/rapier`, Zustand 5, Tailwind CSS 4, Socket.IO Client 4
 - **Backend:** Node.js, Express 5, Socket.IO 4, `tsx`, `tsup`
 - **Shared Core:** Deterministic 3D elevation & drift vehicle physics, slipstream & gutter simulation, centripetal 3D spline track builder, checkpoint/lap/sprint validation, standings engine, typed Socket.IO contracts
-- **Testing & QA:** Vitest 3 (**59/59 tests passing**), Playwright (**9/9 E2E tests passing**), ESLint 9, Prettier 3
+- **Testing & QA:** Vitest 3 (**71/71 tests passing**), Playwright (**13/13 E2E tests passing**), ESLint 9, Prettier 3
 
 ---
 
@@ -154,10 +165,12 @@ See [docs/CONTRIBUTIONS.md](docs/CONTRIBUTIONS.md) and [docs/DEMO_GUIDE.md](docs
 
 ## Asset Manifest & License
 
+See the complete file-by-file inventory and license breakdown in **[docs/ASSET_LICENSES.md](docs/ASSET_LICENSES.md)** and [`apps/client/public/assets/manifest.json`](apps/client/public/assets/manifest.json).
+
 - **Project License:** [MIT License](LICENSE) — Copyright (c) 2026 Mindanao State University - Iligan Institute of Technology.
-- **3D Models & Environments:** 100% original procedural Three.js `ExtrudeGeometry` automotive meshes (Hachiro, Kage, Raijin, Kitsune, Hayate, Shiden, Enso), RHD 3D cockpit interiors, elevated mountain terrain ribbons, concrete drainage gutters, guardrails, signs, and instanced conifers — no copyrighted models or franchise liveries.
-- **Textures & Shaders:** 100% original procedural HTML5 `CanvasTexture` generators (mountain asphalt, retaining wall, corner chevron & speed signs, workshop floor, posters, live cockpit cluster & mirror radar, soft light cones) and `DataTexture` toon ramps.
-- **Audio:** 100% original Web Audio API procedural synthesis (vehicle-specific engines, turbo whine, tire screech, gutter rumble, rain/wind ambience, rival engine presence, and original 148 BPM Eurobeat-style synth sequence).
+- **3D Vehicle GLBs (`apps/client/public/assets/models/vehicles/*.glb`):** 14 original project-authored binary glTF 2.0 meshes (7 Hero Near-LOD 16k–20k tris + 7 Distant LODs) compiled by `scripts/build-vehicle-glbs.mjs` with curved bodywork, circular wheel arches, transparent tinted glass, 3D interiors, brake discs & calipers, airfoil wings, and 4 alloy wheel sets (**MIT License**, zero copyrighted models or franchise liveries).
+- **PBR Textures & Foliage Atlases (`apps/client/public/assets/textures/*.png`):** 31 original offline-baked 1K/512px PBR maps (albedo, normal, dry/wet puddle roughness, AO, botanical cedar/pine/maple/bamboo/fern alpha-cutout atlases, tire tread, twill carbon fiber, galvanized W-beam steel, workshop epoxy floor, headlight projection & contact AO) generated by `scripts/build-pbr-textures.mjs` (**MIT License**).
+- **Environment Lighting & Audio:** Runtime GPU PMREM HDR sky/studio `<Environment>` reflections + 100% original Web Audio API procedural synthesis (**MIT License**).
 - **Fonts:** `Orbitron` and `Inter` bundled locally via `@fontsource/orbitron` and `@fontsource/inter` (**SIL Open Font License 1.1**).
 
 ---

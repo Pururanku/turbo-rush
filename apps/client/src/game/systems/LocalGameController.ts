@@ -84,6 +84,7 @@ export class LocalGameController implements GameController {
   private opts: LocalRaceOptions;
   private intervalId: number | null = null;
   private startTimeMs = 0;
+  private firstFrameRendered = false;
   private paused = false;
   private pausedAtMs: number | null = null;
   private seq = 0;
@@ -199,6 +200,7 @@ export class LocalGameController implements GameController {
 
   start(): void {
     const now = performance.now();
+    this.firstFrameRendered = false;
     if (!this.paused) {
       this.startTimeMs = now;
       this.lastStepPerfMs = now;
@@ -209,7 +211,12 @@ export class LocalGameController implements GameController {
     }
     this.accumulatorS = 0;
     this.intervalId = window.setInterval(() => {
-      if (!this.paused && performance.now() - this.lastStepPerfMs > 80) {
+      if (
+        !this.paused &&
+        (this.firstFrameRendered || performance.now() - this.startTimeMs > 600) &&
+        performance.now() - this.lastStepPerfMs > 80
+      ) {
+        this.firstFrameRendered = true;
         this.advanceSimulation(performance.now());
       }
     }, 50);
@@ -426,6 +433,14 @@ export class LocalGameController implements GameController {
   }
 
   updateRender(_dt: number): void {
+    if (!this.firstFrameRendered) {
+      // Begin the 3-2-1 countdown strictly once the first 3D frame has finished compiling & rendering
+      this.firstFrameRendered = true;
+      const now = performance.now();
+      this.startTimeMs = now;
+      this.lastStepPerfMs = now;
+      if (this.paused) this.pausedAtMs = now;
+    }
     if (this.paused) return;
     this.advanceSimulation(performance.now());
     const alpha = this.sim.started ? Math.max(0, Math.min(1, this.accumulatorS / TICK_DT)) : 1;

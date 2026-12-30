@@ -7,6 +7,7 @@ import {
   useSettingsStore,
   type CameraMode,
   type GraphicsPreset,
+  type RenderStyle,
 } from '../../stores/useSettingsStore';
 
 export type PauseSettingsTab = 'graphics' | 'audio' | 'controls' | 'camera';
@@ -130,6 +131,33 @@ export function PauseMenu({
         <div className="min-h-[240px] flex-1 overflow-y-auto rounded-sm border border-[#F4F0E8]/12 bg-[#0E1117]/85 p-4 text-xs">
           {activeTab === 'graphics' && (
             <div className="space-y-4" data-testid="pause-panel-graphics">
+              <div className="space-y-2">
+                <div className="font-semibold uppercase tracking-wider text-[#E9AA54]">
+                  Render Style
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {(
+                    [
+                      ['semi-realistic', 'Semi-Realistic PBR'],
+                      ['classic-anime', 'Classic Anime'],
+                    ] as [RenderStyle, string][]
+                  ).map(([styleId, label]) => (
+                    <button
+                      key={styleId}
+                      type="button"
+                      onClick={() => s.setRenderStyle(styleId)}
+                      className={`font-display cursor-pointer rounded-sm border py-1.5 text-[10px] uppercase transition ${
+                        s.renderStyle === styleId
+                          ? 'border-[#E9AA54] bg-[#E9AA54] font-bold text-[#15171B]'
+                          : 'border-[#F4F0E8]/20 bg-[#15171B] text-[#F4F0E8]/80'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="space-y-2">
                 <div className="font-semibold uppercase tracking-wider text-[#E9AA54]">
                   Graphics Preset

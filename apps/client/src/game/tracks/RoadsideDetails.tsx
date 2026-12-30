@@ -1,16 +1,68 @@
-import { useMemo } from 'react';
-import { AdditiveBlending, BufferAttribute, BufferGeometry } from 'three';
+import { useEffect, useMemo, useRef } from 'react';
+import { AdditiveBlending, CanvasTexture, InstancedMesh, Object3D, SRGBColorSpace } from 'three';
 import type { BuiltTrack, TimeOfDay } from '@turbo-rush/shared';
-import { getRadialGlowTexture, getToonGradient3 } from '../rendering/toonMaterials';
-import { getCornerSignTexture, getSpeedSignTexture } from './textures';
+import { getSmokePuffTexture } from '../assets/pbrTextures';
+
+function makeChevronTex(): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#E9AA54';
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.strokeStyle = '#15171B';
+  ctx.lineWidth = 22;
+  ctx.beginPath();
+  ctx.moveTo(34, 18);
+  ctx.lineTo(86, 64);
+  ctx.lineTo(34, 110);
+  ctx.stroke();
+  ctx.strokeStyle = '#15171B';
+  ctx.lineWidth = 8;
+  ctx.strokeRect(4, 4, 120, 120);
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
+
+function makeVendingFrontTex(): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 384;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#ECEAE2';
+  ctx.fillRect(0, 0, 256, 384);
+  ctx.fillStyle = '#C9272D';
+  ctx.fillRect(0, 0, 256, 54);
+  ctx.fillStyle = '#FFF8EC';
+  ctx.font = 'bold 20px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('KUROYAMA DRINKS', 128, 34);
+  const colors = ['#D92C32', '#2E7D32', '#1976D2', '#E9AA54', '#5D4037', '#F4F0E8'];
+  for (let row = 0; row < 3; row++) {
+    const ry = 70 + row * 56;
+    ctx.fillStyle = '#FFFDF5';
+    ctx.fillRect(18, ry, 220, 44);
+    for (let c = 0; c < 7; c++) {
+      ctx.fillStyle = colors[(row * 3 + c) % colors.length];
+      ctx.fillRect(26 + c * 30, ry + 8, 18, 28);
+    }
+  }
+  ctx.fillStyle = '#252932';
+  ctx.fillRect(18, 250, 220, 112);
+  ctx.fillStyle = '#111318';
+  ctx.fillRect(32, 294, 192, 54);
+  const tex = new CanvasTexture(canvas);
+  tex.colorSpace = SRGBColorSpace;
+  return tex;
+}
 
 /**
- * 3D elevation-anchored rural Japanese touge roadside infrastructure:
- * - Utility poles & sagging overhead power lines following road elevation
- * - Warm sodium-vapor streetlights with slope-aligned road glow pools
- * - Convex orange-hooded traffic mirrors (カーブミラー) at hairpins
- * - Reflective yellow/black corner chevron signs & 40 km/h speed signs
- * - Start overlook wooden shelter & illuminated roadside vending machine
+ * GPU-Instanced PBR Japanese mountain pass roadside infrastructure (~12 draw calls total!):
+ * - Tapered concrete utility poles, steel crossarms & warm cobra-head sodium streetlamps + glow pools
+ * - Convex safety traffic mirrors at tight hairpins
+ * - Reflective chevron corner warning signs
+ * - Detailed weathered wooden turnout shelter & glowing beverage vending machine
  */
 export function RoadsideDetails({
   track,
@@ -19,254 +71,356 @@ export function RoadsideDetails({
   track: BuiltTrack;
   timeOfDay?: TimeOfDay;
 }) {
-  const gradient3 = useMemo(() => getToonGradient3(), []);
-  const glowTex = useMemo(() => getRadialGlowTexture(), []);
-  const chevronTex = useMemo(() => getCornerSignTexture(), []);
-  const speedTex = useMemo(() => getSpeedSignTexture(), []);
-  const lampsOn = timeOfDay !== 'overcast';
+  const chevronTex = useMemo(() => makeChevronTex(), []);
+  const vendingTex = useMemo(() => makeVendingFrontTex(), []);
+  const lampGlowTex = useMemo(() => getSmokePuffTexture(), []);
+  const lampsOn = timeOfDay === 'midnight' || timeOfDay === 'twilight';
 
-  const { poles, wireGeo, mirrors, cornerSigns, speedSigns, overlooks } = useMemo(() => {
+  const poleMastRef = useRef<InstancedMesh>(null);
+  const poleArmRef = useRef<InstancedMesh>(null);
+  const lampBoomRef = useRef<InstancedMesh>(null);
+  const lampBulbRef = useRef<InstancedMesh>(null);
+  const lampGlowRef = useRef<InstancedMesh>(null);
+  const chevPostRef = useRef<InstancedMesh>(null);
+  const chevFaceRef = useRef<InstancedMesh>(null);
+  const mirPostRef = useRef<InstancedMesh>(null);
+  const mirHoodRef = useRef<InstancedMesh>(null);
+  const mirDomeRef = useRef<InstancedMesh>(null);
+
+  const { poles, lampPoles, mirrors, chevrons, shelters } = useMemo(() => {
     const samples = track.samples;
-    const count = samples.length;
-    const poleStep = Math.max(20, Math.round(52 / track.sampleSpacing));
-    const poleList: {
-      x: number;
-      y: number;
-      z: number;
-      yaw: number;
-      pitch: number;
-      hasLamp: boolean;
-    }[] = [];
-    const wireVerts: number[] = [];
+    const poleList: { x: number; y: number; z: number; yaw: number; hasLamp: boolean }[] = [];
+    const mirrorList: { x: number; y: number; z: number; yaw: number }[] = [];
+    const chevronList: { x: number; y: number; z: number; yaw: number }[] = [];
+    const shelterList: { x: number; y: number; z: number; yaw: number }[] = [];
 
-    const edgeOffset = track.halfWidth + 1.5;
-    for (let i = 0; i < count; i += poleStep) {
+    const edge = track.halfWidth + 1.5;
+
+    for (let i = 0; i < samples.length; i += 12) {
       const smp = samples[i];
       const yaw = Math.atan2(smp.htx, smp.htz);
-      const px = smp.x + smp.nx * edgeOffset;
-      const py = smp.y - Math.sin(smp.banking) * edgeOffset;
-      const pz = smp.z + smp.nz * edgeOffset;
-      const hasLamp = Math.floor(i / poleStep) % 2 === 0;
+      const bankDrop = Math.sin(smp.banking) * edge;
+
       poleList.push({
-        x: px,
-        y: py,
-        z: pz,
+        x: smp.x + smp.nx * edge,
+        y: smp.y - bankDrop,
+        z: smp.z + smp.nz * edge,
         yaw,
-        pitch: smp.pitch,
-        hasLamp,
+        hasLamp: i % 24 === 0,
       });
-    }
 
-    // Overhead power lines connecting consecutive utility poles (never wrap finish->start on sprints!)
-    const wireSegments = track.isClosed ? poleList.length : Math.max(0, poleList.length - 1);
-    for (let i = 0; i < wireSegments; i++) {
-      const a = poleList[i];
-      const b = poleList[(i + 1) % poleList.length];
-      for (const h of [7.6, 7.05]) {
-        const mx = (a.x + b.x) / 2;
-        const my = (a.y + b.y) / 2 + h - 0.65;
-        const mz = (a.z + b.z) / 2;
-        wireVerts.push(a.x, a.y + h, a.z, mx, my, mz);
-        wireVerts.push(mx, my, mz, b.x, b.y + h, b.z);
-      }
-    }
-    const wGeo = new BufferGeometry();
-    wGeo.setAttribute('position', new BufferAttribute(new Float32Array(wireVerts), 3));
-
-    // Detect sharp corners for convex traffic mirrors & chevron warning markers
-    const mirrorList: { x: number; y: number; z: number; yaw: number }[] = [];
-    const signList: { x: number; y: number; z: number; yaw: number }[] = [];
-    const speedList: { x: number; y: number; z: number; yaw: number }[] = [];
-
-    const scanStart = track.isClosed ? 0 : 12;
-    const scanEnd = track.isClosed ? count : count - 12;
-    for (let i = scanStart; i < scanEnd; i += 10) {
-      const pIdx = track.isClosed ? (i - 8 + count) % count : Math.max(0, i - 8);
-      const nIdx = track.isClosed ? (i + 8) % count : Math.min(count - 1, i + 8);
-      const prev = samples[pIdx];
-      const curr = samples[i];
-      const next = samples[nIdx];
-      const cross = prev.htx * next.htz - prev.htz * next.htx;
-      const curvature = Math.abs(cross);
-      const yaw = Math.atan2(curr.htx, curr.htz);
-
-      if (curvature > 0.22) {
-        const side = cross > 0 ? 1 : -1;
-        const off = side * (track.halfWidth + 1.15);
-        signList.push({
-          x: curr.x + curr.nx * off,
-          y: curr.y - Math.sin(curr.banking) * off,
-          z: curr.z + curr.nz * off,
-          yaw: yaw + (side > 0 ? -0.35 : 0.35),
+      const curv = Math.abs(smp.curvature);
+      if (curv > 0.008) {
+        const side = smp.curvature > 0 ? -1 : 1;
+        const lat = edge * side;
+        chevronList.push({
+          x: smp.x + smp.nx * lat,
+          y: smp.y - Math.sin(smp.banking) * lat,
+          z: smp.z + smp.nz * lat,
+          yaw: yaw + (side > 0 ? Math.PI * 0.25 : -Math.PI * 0.25),
         });
+      }
 
-        if (curvature > 0.38 && mirrorList.length < 16) {
-          const mOff = side * (track.halfWidth + 1.35);
-          mirrorList.push({
-            x: curr.x + curr.nx * mOff,
-            y: curr.y - Math.sin(curr.banking) * mOff,
-            z: curr.z + curr.nz * mOff,
-            yaw: yaw + Math.PI,
-          });
-        }
-      } else if (i % 140 === 20) {
-        const sOff = -(track.halfWidth + 1.25);
-        speedList.push({
-          x: curr.x + curr.nx * sOff,
-          y: curr.y - Math.sin(curr.banking) * sOff,
-          z: curr.z + curr.nz * sOff,
-          yaw,
+      if (curv > 0.011 && i % 24 === 0) {
+        const side = smp.curvature > 0 ? -1 : 1;
+        const lat = (edge + 0.5) * side;
+        mirrorList.push({
+          x: smp.x + smp.nx * lat,
+          y: smp.y - Math.sin(smp.banking) * lat,
+          z: smp.z + smp.nz * lat,
+          yaw: yaw + Math.PI,
         });
       }
     }
 
-    // Overlook turnout shelter(s) anchored at exact road elevation
-    const makeOverlook = (sampleIdx: number) => {
-      const smp = samples[sampleIdx];
-      const yaw = Math.atan2(smp.htx, smp.htz);
-      const off = -(track.halfWidth + 3.6);
-      return {
-        x: smp.x + smp.nx * off,
-        y: smp.y - Math.sin(smp.banking) * off,
-        z: smp.z + smp.nz * off,
-        yaw,
-      };
-    };
-
-    const overlookList = [
-      makeOverlook(track.isClosed ? count - 12 : Math.max(4, track.startSampleIndex - 6)),
-    ];
-    if (!track.isClosed) {
-      overlookList.push(makeOverlook(Math.min(count - 5, track.finishSampleIndex + 4)));
+    const turnoutIdx1 = Math.floor(samples.length * 0.28);
+    const turnoutIdx2 = Math.floor(samples.length * 0.76);
+    for (const idx of [turnoutIdx1, turnoutIdx2]) {
+      const s = samples[idx];
+      if (!s) continue;
+      const lat = -(edge + 2.4);
+      shelterList.push({
+        x: s.x + s.nx * lat,
+        y: s.y - Math.sin(s.banking) * lat,
+        z: s.z + s.nz * lat,
+        yaw: Math.atan2(s.htx, s.htz),
+      });
     }
 
     return {
       poles: poleList,
-      wireGeo: wGeo,
+      lampPoles: poleList.filter((p) => p.hasLamp),
       mirrors: mirrorList,
-      cornerSigns: signList.slice(0, 48),
-      speedSigns: speedList.slice(0, 12),
-      overlooks: overlookList,
+      chevrons: chevronList,
+      shelters: shelterList,
     };
   }, [track]);
 
+  useEffect(() => {
+    const dummy = new Object3D();
+    dummy.rotation.order = 'YXZ';
+
+    if (poleMastRef.current && poleArmRef.current) {
+      poles.forEach((p, i) => {
+        dummy.position.set(p.x, p.y + 4.1, p.z);
+        dummy.rotation.set(0, p.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        poleMastRef.current?.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(p.x, p.y + 7.6, p.z);
+        dummy.rotation.set(0, p.yaw, 0);
+        dummy.updateMatrix();
+        poleArmRef.current?.setMatrixAt(i, dummy.matrix);
+      });
+      poleMastRef.current.instanceMatrix.needsUpdate = true;
+      poleArmRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (lampBoomRef.current && lampBulbRef.current) {
+      lampPoles.forEach((p, i) => {
+        const rx = Math.cos(p.yaw);
+        const rz = -Math.sin(p.yaw);
+        dummy.position.set(p.x - rx * 1.3, p.y + 6.75, p.z - rz * 1.3);
+        dummy.rotation.set(0, p.yaw, -0.22);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        lampBoomRef.current?.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(p.x - rx * 2.55, p.y + 6.98, p.z - rz * 2.55);
+        dummy.rotation.set(0, p.yaw, 0);
+        dummy.updateMatrix();
+        lampBulbRef.current?.setMatrixAt(i, dummy.matrix);
+
+        if (lampGlowRef.current) {
+          dummy.position.set(p.x - rx * 2.6, p.y + 0.06, p.z - rz * 2.6);
+          dummy.rotation.set(-Math.PI / 2, 0, 0);
+          dummy.updateMatrix();
+          lampGlowRef.current.setMatrixAt(i, dummy.matrix);
+        }
+      });
+      lampBoomRef.current.instanceMatrix.needsUpdate = true;
+      lampBulbRef.current.instanceMatrix.needsUpdate = true;
+      if (lampGlowRef.current) lampGlowRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (chevPostRef.current && chevFaceRef.current) {
+      chevrons.forEach((c, i) => {
+        dummy.position.set(c.x, c.y + 1.0, c.z);
+        dummy.rotation.set(0, c.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        chevPostRef.current?.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(c.x, c.y + 2.05, c.z);
+        dummy.rotation.set(0, c.yaw, 0);
+        dummy.updateMatrix();
+        chevFaceRef.current?.setMatrixAt(i, dummy.matrix);
+      });
+      chevPostRef.current.instanceMatrix.needsUpdate = true;
+      chevFaceRef.current.instanceMatrix.needsUpdate = true;
+    }
+
+    if (mirPostRef.current && mirHoodRef.current && mirDomeRef.current) {
+      mirrors.forEach((m, i) => {
+        dummy.position.set(m.x, m.y + 1.85, m.z);
+        dummy.rotation.set(0, m.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        mirPostRef.current?.setMatrixAt(i, dummy.matrix);
+
+        const fx = Math.sin(m.yaw);
+        const fz = Math.cos(m.yaw);
+        dummy.position.set(m.x - fx * 0.04, m.y + 3.7, m.z - fz * 0.04);
+        dummy.rotation.set(Math.PI / 2, m.yaw, 0);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        mirHoodRef.current?.setMatrixAt(i, dummy.matrix);
+
+        dummy.position.set(m.x + fx * 0.04, m.y + 3.7, m.z + fz * 0.04);
+        dummy.rotation.set(0, m.yaw, 0);
+        dummy.scale.set(1, 1, 0.25);
+        dummy.updateMatrix();
+        mirDomeRef.current?.setMatrixAt(i, dummy.matrix);
+      });
+      mirPostRef.current.instanceMatrix.needsUpdate = true;
+      mirHoodRef.current.instanceMatrix.needsUpdate = true;
+      mirDomeRef.current.instanceMatrix.needsUpdate = true;
+    }
+  }, [poles, lampPoles, chevrons, mirrors, lampsOn]);
+
   return (
     <group>
-      {/* Utility poles & warm sodium streetlights */}
-      {poles.map((p, idx) => (
-        <group key={idx} position={[p.x, p.y, p.z]} rotation={[0, p.yaw, 0]}>
-          <mesh position={[0, 3.8, 0]}>
-            <cylinderGeometry args={[0.13, 0.18, 8.8, 7]} />
-            <meshToonMaterial color="#4A453F" gradientMap={gradient3} />
-          </mesh>
-          <mesh position={[0, 7.5, 0]}>
-            <boxGeometry args={[1.9, 0.12, 0.14]} />
-            <meshToonMaterial color="#3A3835" gradientMap={gradient3} />
-          </mesh>
-          {p.hasLamp && (
-            <>
-              <mesh position={[-1.25, 6.95, 0]} rotation={[0, 0, 0.18]}>
-                <boxGeometry args={[2.5, 0.08, 0.08]} />
-                <meshToonMaterial color="#525760" gradientMap={gradient3} />
-              </mesh>
-              <mesh position={[-2.4, 7.1, 0]}>
-                <boxGeometry args={[0.55, 0.16, 0.34]} />
-                <meshBasicMaterial
-                  color={lampsOn ? '#F5C16C' : '#6B7280'}
-                  toneMapped={false}
-                />
-              </mesh>
-              {/* Soft warm amber light pool tilted to match local road slope */}
-              {lampsOn && (
-                <mesh position={[-2.4, 0.08, 0]} rotation={[-Math.PI / 2 - p.pitch, 0, 0]}>
-                  <planeGeometry args={[15, 15]} />
-                  <meshBasicMaterial
-                    map={glowTex}
-                    transparent
-                    blending={AdditiveBlending}
-                    depthWrite={false}
-                  />
-                </mesh>
-              )}
-            </>
+      {/* Instanced Utility Pole Masts & Crossarms (2 draw calls for entire mountain pass!) */}
+      {poles.length > 0 && (
+        <>
+          <instancedMesh
+            key={`pm-${poles.length}`}
+            ref={poleMastRef}
+            args={[undefined, undefined, poles.length]}
+          >
+            <cylinderGeometry args={[0.11, 0.18, 9.0, 9]} />
+            <meshStandardMaterial color="#6D6A63" roughness={0.86} metalness={0.08} />
+          </instancedMesh>
+          <instancedMesh
+            key={`pa-${poles.length}`}
+            ref={poleArmRef}
+            args={[undefined, undefined, poles.length]}
+          >
+            <boxGeometry args={[2.1, 0.11, 0.12]} />
+            <meshStandardMaterial color="#4A4E57" metalness={0.68} roughness={0.48} />
+          </instancedMesh>
+        </>
+      )}
+
+      {/* Instanced Cobra-Head Sodium Streetlamps & Road Illumination Pools */}
+      {lampPoles.length > 0 && (
+        <>
+          <instancedMesh
+            key={`lb-${lampPoles.length}`}
+            ref={lampBoomRef}
+            args={[undefined, undefined, lampPoles.length]}
+          >
+            <cylinderGeometry args={[0.045, 0.055, 2.7, 7]} />
+            <meshStandardMaterial color="#606772" metalness={0.75} roughness={0.42} />
+          </instancedMesh>
+          <instancedMesh
+            key={`ll-${lampPoles.length}`}
+            ref={lampBulbRef}
+            args={[undefined, undefined, lampPoles.length]}
+          >
+            <boxGeometry args={[0.62, 0.12, 0.3]} />
+            <meshStandardMaterial
+              color={lampsOn ? '#FFD07A' : '#8A919C'}
+              emissive={lampsOn ? '#F5A638' : '#000000'}
+              emissiveIntensity={lampsOn ? 3.2 : 0}
+              roughness={0.2}
+              toneMapped={false}
+            />
+          </instancedMesh>
+          {lampsOn && (
+            <instancedMesh
+              key={`lg-${lampPoles.length}`}
+              ref={lampGlowRef}
+              args={[undefined, undefined, lampPoles.length]}
+            >
+              <planeGeometry args={[12.5, 12.5]} />
+              <meshBasicMaterial
+                map={lampGlowTex}
+                color="#F5B258"
+                transparent
+                opacity={0.26}
+                blending={AdditiveBlending}
+                depthWrite={false}
+                toneMapped={false}
+              />
+            </instancedMesh>
           )}
-        </group>
-      ))}
+        </>
+      )}
 
-      {/* Overhead power lines */}
-      <lineSegments geometry={wireGeo}>
-        <lineBasicMaterial color="#181C24" transparent opacity={0.75} />
-      </lineSegments>
+      {/* Instanced Hairpin Chevron Warning Boards */}
+      {chevrons.length > 0 && (
+        <>
+          <instancedMesh
+            key={`cp-${chevrons.length}`}
+            ref={chevPostRef}
+            args={[undefined, undefined, chevrons.length]}
+          >
+            <cylinderGeometry args={[0.045, 0.05, 2.5, 7]} />
+            <meshStandardMaterial color="#707884" metalness={0.75} roughness={0.42} />
+          </instancedMesh>
+          <instancedMesh
+            key={`cf-${chevrons.length}`}
+            ref={chevFaceRef}
+            args={[undefined, undefined, chevrons.length]}
+          >
+            <boxGeometry args={[0.94, 0.94, 0.05]} />
+            <meshStandardMaterial
+              map={chevronTex}
+              emissive="#E9AA54"
+              emissiveIntensity={lampsOn ? 0.55 : 0.08}
+              roughness={0.32}
+              metalness={0.18}
+            />
+          </instancedMesh>
+        </>
+      )}
 
-      {/* Convex traffic mirrors at sharp corners */}
-      {mirrors.map((m, idx) => (
-        <group key={idx} position={[m.x, m.y, m.z]} rotation={[0, m.yaw, 0]}>
-          <mesh position={[0, 1.55, 0]}>
-            <cylinderGeometry args={[0.06, 0.06, 3.9, 6]} />
-            <meshToonMaterial color="#E9AA54" gradientMap={gradient3} />
-          </mesh>
-          <mesh position={[0, 3.3, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.52, 0.52, 0.12, 14]} />
-            <meshToonMaterial color="#D9532F" gradientMap={gradient3} />
-          </mesh>
-          <mesh position={[0, 3.3, 0.07]}>
-            <circleGeometry args={[0.42, 14]} />
-            <meshStandardMaterial color="#D6E4F0" metalness={0.95} roughness={0.08} />
-          </mesh>
-        </group>
-      ))}
+      {/* Instanced Japanese Convex Traffic Mirrors */}
+      {mirrors.length > 0 && (
+        <>
+          <instancedMesh
+            key={`mp-${mirrors.length}`}
+            ref={mirPostRef}
+            args={[undefined, undefined, mirrors.length]}
+          >
+            <cylinderGeometry args={[0.065, 0.075, 4.3, 8]} />
+            <meshStandardMaterial color="#D9A03C" roughness={0.42} metalness={0.35} />
+          </instancedMesh>
+          <instancedMesh
+            key={`mh-${mirrors.length}`}
+            ref={mirHoodRef}
+            args={[undefined, undefined, mirrors.length]}
+          >
+            <cylinderGeometry args={[0.56, 0.56, 0.14, 16]} />
+            <meshStandardMaterial color="#C83428" roughness={0.38} metalness={0.25} />
+          </instancedMesh>
+          <instancedMesh
+            key={`md-${mirrors.length}`}
+            ref={mirDomeRef}
+            args={[undefined, undefined, mirrors.length]}
+          >
+            <sphereGeometry args={[0.48, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2]} />
+            <meshStandardMaterial
+              color="#F1F5F9"
+              metalness={0.96}
+              roughness={0.05}
+              envMapIntensity={1.8}
+            />
+          </instancedMesh>
+        </>
+      )}
 
-      {/* Reflective yellow/black chevron corner warning signs */}
-      {cornerSigns.map((s, idx) => (
-        <group key={idx} position={[s.x, s.y, s.z]} rotation={[0, s.yaw, 0]}>
-          <mesh position={[0, 0.8, 0]}>
-            <cylinderGeometry args={[0.04, 0.04, 2.0, 5]} />
-            <meshToonMaterial color="#6B7280" gradientMap={gradient3} />
+      {/* Detailed Rural Japanese Mountain Turnout Shelter & Illuminated Beverage Vending Machine */}
+      {shelters.map((s, idx) => (
+        <group key={`s-${idx}`} position={[s.x, s.y, s.z]} rotation={[0, s.yaw, 0]}>
+          <mesh position={[0, -0.05, 0]} receiveShadow>
+            <boxGeometry args={[4.4, 0.4, 6.2]} />
+            <meshStandardMaterial color="#52565E" roughness={0.9} metalness={0.05} />
           </mesh>
-          <mesh position={[0, 1.75, 0]}>
-            <boxGeometry args={[0.9, 0.9, 0.08]} />
-            <meshBasicMaterial map={chevronTex} />
+          <mesh position={[-1.4, 1.55, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.18, 2.9, 4.4]} />
+            <meshStandardMaterial color="#3B2E26" roughness={0.9} />
           </mesh>
-        </group>
-      ))}
-
-      {/* 40 km/h Japanese mountain speed limit signs */}
-      {speedSigns.map((s, idx) => (
-        <group key={idx} position={[s.x, s.y, s.z]} rotation={[0, s.yaw + Math.PI, 0]}>
-          <mesh position={[0, 1.2, 0]}>
-            <cylinderGeometry args={[0.045, 0.045, 2.8, 5]} />
-            <meshToonMaterial color="#9CA3AF" gradientMap={gradient3} />
-          </mesh>
-          <mesh position={[0, 2.45, 0]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.45, 0.45, 0.06, 16]} />
-            <meshBasicMaterial map={speedTex} />
-          </mesh>
-        </group>
-      ))}
-
-      {/* Rural Kuroyama Overlook shelters & glowing roadside vending machines */}
-      {overlooks.map((overlook, idx) => (
-        <group key={idx} position={[overlook.x, overlook.y, overlook.z]} rotation={[0, overlook.yaw, 0]}>
-          <mesh position={[0, -0.35, 0]}>
-            <boxGeometry args={[5.8, 0.85, 12.2]} />
-            <meshToonMaterial color="#3A3D45" gradientMap={gradient3} />
-          </mesh>
-          <mesh position={[0.6, 1.5, -2.5]}>
-            <boxGeometry args={[2.8, 3.0, 5.0]} />
-            <meshToonMaterial color="#4A3B31" gradientMap={gradient3} />
-          </mesh>
-          <mesh position={[0.6, 3.25, -2.5]} rotation={[0, 0, 0.12]}>
-            <boxGeometry args={[3.6, 0.28, 5.8]} />
-            <meshToonMaterial color="#2C323B" gradientMap={gradient3} />
-          </mesh>
-          <group position={[0.4, 1.1, 2.4]}>
-            <mesh>
-              <boxGeometry args={[0.95, 2.1, 1.35]} />
-              <meshToonMaterial color="#D92C32" gradientMap={gradient3} />
+          {[-2.1, 2.1].map((bz) => (
+            <mesh key={bz} position={[0.95, 1.55, bz]} castShadow>
+              <boxGeometry args={[0.18, 2.9, 0.18]} />
+              <meshStandardMaterial color="#46352A" roughness={0.88} />
             </mesh>
-            <mesh position={[-0.49, 0.25, 0]}>
-              <boxGeometry args={[0.05, 1.1, 1.1]} />
-              <meshBasicMaterial color="#FFF6E5" toneMapped={false} />
+          ))}
+          <mesh position={[-0.2, 3.12, 0]} rotation={[0, 0, -0.14]} castShadow>
+            <boxGeometry args={[3.4, 0.14, 5.2]} />
+            <meshStandardMaterial color="#39444E" metalness={0.58} roughness={0.52} />
+          </mesh>
+          <mesh position={[-0.7, 0.55, -0.8]}>
+            <boxGeometry args={[0.62, 0.08, 1.9]} />
+            <meshStandardMaterial color="#5B4433" roughness={0.85} />
+          </mesh>
+          <group position={[-0.65, 1.15, 1.45]}>
+            <mesh castShadow>
+              <boxGeometry args={[0.88, 2.1, 1.18]} />
+              <meshStandardMaterial color="#D8D6CE" roughness={0.38} metalness={0.28} />
+            </mesh>
+            <mesh position={[0.45, 0.02, 0]} rotation={[0, Math.PI / 2, 0]}>
+              <planeGeometry args={[1.08, 1.94]} />
+              <meshStandardMaterial
+                map={vendingTex}
+                emissive="#FFF3D6"
+                emissiveMap={vendingTex}
+                emissiveIntensity={lampsOn ? 1.1 : 0.25}
+                roughness={0.22}
+              />
             </mesh>
           </group>
         </group>

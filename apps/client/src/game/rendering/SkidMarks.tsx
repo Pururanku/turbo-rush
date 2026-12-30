@@ -2,10 +2,11 @@ import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { InstancedMesh, Object3D } from 'three';
 import type { GameController } from '../systems/GameController';
+import { getSmokePuffTexture } from '../assets/pbrTextures';
 
-const MAX_MARKS = 360;
+const MAX_MARKS = 380;
 
-/** Persistent pooled rubber skid marks stamped onto 3D sloped asphalt during drifts & hard braking */
+/** Persistent feathered rubber tire skid marks stamped onto 3D sloped asphalt during drifts & hard braking */
 export function SkidMarks({
   controller,
   enabled = true,
@@ -14,6 +15,7 @@ export function SkidMarks({
   enabled?: boolean;
 }) {
   const meshRef = useRef<InstancedMesh>(null);
+  const softTex = useMemo(() => getSmokePuffTexture(), []);
   const cursor = useRef(0);
   const dummy = useMemo(() => {
     const obj = new Object3D();
@@ -55,11 +57,11 @@ export function SkidMarks({
         cursor.current += 1;
         dummy.position.set(
           c.state.x - fx * 1.3 + rx * side,
-          c.state.y - rearPitchDrop + 0.04,
+          c.state.y - rearPitchDrop + 0.036,
           c.state.z - fz * 1.3 + rz * side,
         );
         dummy.rotation.set(-Math.PI / 2 - c.state.pitch, travelYaw, 0);
-        dummy.scale.set(0.28, 1.35, 1);
+        dummy.scale.set(0.32, 1.55, 1);
         dummy.updateMatrix();
         mesh.setMatrixAt(idx, dummy.matrix);
         dirty = true;
@@ -73,7 +75,13 @@ export function SkidMarks({
   return (
     <instancedMesh ref={meshRef} args={[undefined, undefined, MAX_MARKS]} frustumCulled={false}>
       <planeGeometry args={[1, 1]} />
-      <meshBasicMaterial color="#0D0E12" transparent opacity={0.55} depthWrite={false} />
+      <meshBasicMaterial
+        map={softTex}
+        color="#0A0B0F"
+        transparent
+        opacity={0.46}
+        depthWrite={false}
+      />
     </instancedMesh>
   );
 }

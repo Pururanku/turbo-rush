@@ -9,7 +9,11 @@ import {
 import { Button } from '../components/Button';
 import { Panel } from '../components/Panel';
 import { useAppStore } from '../stores/useAppStore';
-import { useSettingsStore, type GraphicsPreset } from '../stores/useSettingsStore';
+import {
+  useSettingsStore,
+  type GraphicsPreset,
+  type RenderStyle,
+} from '../stores/useSettingsStore';
 
 export function SettingsPage() {
   const setScreen = useAppStore((s) => s.setScreen);
@@ -31,6 +35,32 @@ export function SettingsPage() {
           {/* Graphics Preset & Individual Toggles */}
           <div className="space-y-3 rounded-sm bg-[#F4F0E8]/5 p-4">
             <div className="text-xs font-semibold uppercase tracking-wider text-[#E9AA54]">
+              Render Style
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {(
+                [
+                  ['semi-realistic', 'Semi-Realistic PBR'],
+                  ['classic-anime', 'Classic Anime'],
+                ] as [RenderStyle, string][]
+              ).map(([styleId, label]) => (
+                <button
+                  key={styleId}
+                  type="button"
+                  data-testid={`render-style-${styleId}`}
+                  onClick={() => s.setRenderStyle(styleId)}
+                  className={`font-display cursor-pointer rounded-sm border py-1.5 text-[10px] uppercase transition-all ${
+                    s.renderStyle === styleId
+                      ? 'border-[#E9AA54] bg-[#E9AA54] font-bold text-[#15171B]'
+                      : 'border-[#F4F0E8]/20 bg-[#15171B] text-[#F4F0E8]/80'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className="text-xs font-semibold uppercase tracking-wider text-[#E9AA54]">
               Graphics Preset
             </div>
             <div className="grid grid-cols-4 gap-1.5">
@@ -38,6 +68,7 @@ export function SettingsPage() {
                 <button
                   key={p}
                   type="button"
+                  data-testid={`settings-preset-${p}`}
                   onClick={() => s.applyPreset(p)}
                   className={`font-display cursor-pointer rounded-sm border py-1.5 text-[11px] uppercase transition-all ${
                     s.graphicsPreset === p
@@ -50,7 +81,34 @@ export function SettingsPage() {
               ))}
             </div>
 
-            <div className="space-y-2 pt-1 text-xs">
+            <div className="space-y-1.5 pt-1 text-xs">
+              <div className="flex items-center justify-between">
+                <span>Reflections / HDRI</span>
+                <div className="flex gap-1">
+                  {(['low', 'medium', 'high'] as const).map((rq) => (
+                    <button
+                      key={rq}
+                      type="button"
+                      onClick={() => s.updateSettings({ reflectionQuality: rq })}
+                      className={`font-display cursor-pointer rounded-sm border px-2 py-0.5 text-[10px] uppercase ${
+                        s.reflectionQuality === rq
+                          ? 'border-[#E9AA54] bg-[#E9AA54] font-bold text-[#15171B]'
+                          : 'border-[#F4F0E8]/20 bg-[#15171B] text-[#F4F0E8]/75'
+                      }`}
+                    >
+                      {rq}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <label className="flex cursor-pointer items-center justify-between">
+                <span>Cinematic Depth of Field (Replay/Photo)</span>
+                <input
+                  type="checkbox"
+                  checked={s.dofEnabled}
+                  onChange={(e) => s.updateSettings({ dofEnabled: e.target.checked })}
+                />
+              </label>
               <label className="flex cursor-pointer items-center justify-between">
                 <span>Anime Toon Outlines</span>
                 <input
@@ -188,11 +246,12 @@ export function SettingsPage() {
               <div className="text-xs font-semibold uppercase tracking-wider text-[#E9AA54]">
                 Solo Time of Day
               </div>
-              <div className="grid grid-cols-3 gap-1.5">
+              <div className="grid grid-cols-4 gap-1.5">
                 {TIME_OF_DAY_OPTIONS.map((tod: TimeOfDay) => (
                   <button
                     key={tod}
                     type="button"
+                    data-testid={`solo-tod-${tod}`}
                     onClick={() => s.updateSettings({ timeOfDay: tod })}
                     className={`font-display cursor-pointer rounded-sm border py-1.5 text-[10px] uppercase ${
                       s.timeOfDay === tod

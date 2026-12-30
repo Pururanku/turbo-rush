@@ -1,0 +1,22 @@
+{
+  "low": {
+    "fps": 1,
+    "drawCalls": 226,
+    "triangles": 88276
+  },
+  "medium": {
+    "fps": 1,
+    "drawCalls": 278,
+    "triangles": 107870
+  },
+  "high": {
+    "fps": 1,
+    "drawCalls": 276,
+    "triangles": 110402
+  },
+  "ultra": {
+    "fps": 1,
+    "drawCalls": 276,
+    "triangles": 113050
+  }
+}

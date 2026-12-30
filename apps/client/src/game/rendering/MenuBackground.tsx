@@ -1,18 +1,60 @@
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Stars } from '@react-three/drei';
-import { Color, InstancedMesh, Object3D } from 'three';
+import {
+  AdditiveBlending,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  DoubleSide,
+  InstancedMesh,
+  Object3D,
+  Vector2,
+} from 'three';
 import { useAppStore } from '../../stores/useAppStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
-import { getAsphaltTexture } from '../tracks/textures';
+import {
+  getAsphaltPbrSet,
+  getFoliageTexture,
+  getGuardrailPbrSet,
+  getSmokePuffTexture,
+} from '../assets/pbrTextures';
 import { CarVisual } from '../vehicles/CarModel';
-import { getToonGradient3 } from './toonMaterials';
+import { Effects } from './Effects';
+import { SceneEnvironment } from './SceneEnvironment';
+
+/** Build an organic continuous distant mountain ridge backdrop for the menu overlook */
+function createOverlookMountainRidgeGeo(zDist: number, spanX: number, baseH: number, seed: number) {
+  const segs = 64;
+  const positions: number[] = [];
+  const indices: number[] = [];
+  for (let i = 0; i <= segs; i++) {
+    const t = i / segs;
+    const x = (t - 0.5) * spanX;
+    const h =
+      baseH +
+      Math.sin(t * Math.PI * 3.2 + seed) * 14 +
+      Math.cos(t * Math.PI * 7.5 - seed * 1.4) * 7.5 +
+      Math.sin(t * Math.PI * 15 + seed * 2.1) * 3.2;
+    positions.push(x, -18, zDist);
+    positions.push(x, h, zDist - 6);
+    if (i < segs) {
+      const a = i * 2;
+      indices.push(a, a + 2, a + 1, a + 1, a + 2, a + 3);
+    }
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return geo;
+}
 
 /**
- * Dramatic moonlit Kuroyama Mountain Overlook scene for the Main Menu:
- * - Sculpted JDM tuner car parked at a paved mountain turnout with headlights on
- * - Weathered steel guardrail, warm roadside lamp, pine silhouettes, distant valley town lights
- * - Slow cinematic camera orbit
+ * Semi-realistic moonlit Kuroyama Mountain Overlook for the Main Menu:
+ * - Sculpted PBR clearcoat GLB tuner car parked heroically on damp mountain asphalt
+ * - HDR PMREM sky & lamp reflections, galvanized steel guardrail, warm cobra-head streetlamp
+ * - Botanical Japanese cedar & pine trees, organic mountain ridge silhouettes & distant valley town lights
  */
 function OverlookScene() {
   const vehicleId = useAppStore((s) => s.vehicleId);
@@ -22,24 +64,29 @@ function OverlookScene() {
   const spoilerStyle = useAppStore((s) => s.spoilerStyle);
   const headlightTint = useAppStore((s) => s.headlightTint);
   const reducedMotion = useSettingsStore((s) => s.reducedMotion);
-  const toonOutlines = useSettingsStore((s) => s.toonOutlines);
+  const renderStyle = useSettingsStore((s) => s.renderStyle);
 
-  const asphalt = useMemo(() => getAsphaltTexture(), []);
-  const gradient3 = useMemo(() => getToonGradient3(), []);
+  const asphaltPbr = useMemo(() => getAsphaltPbrSet(8), []);
+  const guardrailPbr = useMemo(() => getGuardrailPbrSet(), []);
+  const cedarTex = useMemo(() => getFoliageTexture('cedar'), []);
+  const pineTex = useMemo(() => getFoliageTexture('pine'), []);
+  const glowTex = useMemo(() => getSmokePuffTexture(), []);
+  const nearRidgeGeo = useMemo(() => createOverlookMountainRidgeGeo(-54, 170, 18, 0.8), []);
+  const farRidgeGeo = useMemo(() => createOverlookMountainRidgeGeo(-82, 230, 30, 2.7), []);
+
   const townRef = useRef<InstancedMesh>(null);
 
-  // Distant sparkling valley town lights far below the mountain pass
   const townLights = useMemo(() => {
     const out: { x: number; y: number; z: number; col: string }[] = [];
-    const palette = ['#F4D89E', '#E9AA54', '#F4F0E8', '#D96B52'];
+    const palette = ['#F7DDA2', '#E9AA54', '#FFF5E0', '#E27D60'];
     let seed = 86;
     const rng = () => {
       seed = (seed * 1664525 + 1013904223) >>> 0;
       return seed / 0xffffffff;
     };
-    for (let i = 0; i < 95; i++) {
+    for (let i = 0; i < 110; i++) {
       out.push({
-        x: -38 + rng() * 84,
+        x: -44 + rng() * 96,
         y: -14 - rng() * 7,
         z: -42 - rng() * 58,
         col: palette[Math.floor(rng() * palette.length)],
@@ -48,128 +95,177 @@ function OverlookScene() {
     return out;
   }, []);
 
-  const dummy = useMemo(() => new Object3D(), []);
-  const tmpColor = useMemo(() => new Color(), []);
-  const townInit = useRef(false);
+  useEffect(() => {
+    if (!townRef.current) return;
+    const dummy = new Object3D();
+    const tmpColor = new Color();
+    townLights.forEach((l, i) => {
+      dummy.position.set(l.x, l.y, l.z);
+      dummy.scale.set(0.32, 0.22, 0.32);
+      dummy.updateMatrix();
+      townRef.current?.setMatrixAt(i, dummy.matrix);
+      tmpColor.set(l.col);
+      townRef.current?.setColorAt(i, tmpColor);
+    });
+    townRef.current.instanceMatrix.needsUpdate = true;
+    if (townRef.current.instanceColor) townRef.current.instanceColor.needsUpdate = true;
+  }, [townLights]);
 
   useFrame(({ camera, clock }) => {
-    if (!townInit.current && townRef.current) {
-      townInit.current = true;
-      townLights.forEach((l, i) => {
-        dummy.position.set(l.x, l.y, l.z);
-        dummy.scale.set(0.32, 0.22, 0.32);
-        dummy.updateMatrix();
-        townRef.current?.setMatrixAt(i, dummy.matrix);
-        tmpColor.set(l.col);
-        townRef.current?.setColorAt(i, tmpColor);
-      });
-      townRef.current.instanceMatrix.needsUpdate = true;
-      if (townRef.current.instanceColor) townRef.current.instanceColor.needsUpdate = true;
-    }
-
     if (!reducedMotion) {
-      const t = clock.elapsedTime * 0.16;
-      camera.position.set(4.1 + Math.sin(t) * 0.9, 1.85 + Math.cos(t * 0.7) * 0.12, 6.2 + Math.cos(t) * 0.7);
-      camera.lookAt(1.05, 0.75, 0.2);
+      const t = clock.elapsedTime * 0.14;
+      camera.position.set(
+        4.1 + Math.sin(t) * 0.85,
+        1.78 + Math.cos(t * 0.7) * 0.1,
+        6.15 + Math.cos(t) * 0.65,
+      );
+      camera.lookAt(1.05, 0.72, -0.15);
     }
   });
 
   return (
     <>
-      <color attach="background" args={['#111A2E']} />
-      <fog attach="fog" args={['#131E34', 18, 95]} />
+      <color attach="background" args={['#0E1729']} />
+      <fog attach="fog" args={['#121E33', 20, 105]} />
 
-      <hemisphereLight args={['#88A7D4', '#1E2A26', 1.15]} />
-      <directionalLight position={[10, 16, 12]} intensity={1.45} color="#DCEBFF" />
-      <pointLight position={[5.2, 5.2, -3.5]} intensity={24} distance={22} color="#F2B866" />
+      {/* Full HDR PMREM Sky Reflections & Soft Directional Moonlight */}
+      <SceneEnvironment mode="midnight" weather="clear" />
 
-      <Stars radius={120} depth={30} count={1100} factor={2.2} fade />
+      {/* Warm Japanese sodium streetlamp key accent over the parked car */}
+      <pointLight position={[4.5, 5.1, -3.4]} intensity={34} distance={24} decay={1.6} color="#F7BA63" />
+      <pointLight position={[-3.2, 2.2, 4.5]} intensity={10} distance={16} decay={1.8} color="#9AC4F8" />
 
-      {/* Moon over the distant peaks */}
-      <mesh position={[24, 21, -68]}>
-        <sphereGeometry args={[3.4, 16, 16]} />
-        <meshBasicMaterial color="#F7F1DF" toneMapped={false} />
+      <Stars radius={125} depth={32} count={1300} factor={2.3} fade />
+
+      {/* Moon over the distant mountain range */}
+      <mesh position={[24, 21, -70]}>
+        <sphereGeometry args={[3.2, 24, 24]} />
+        <meshBasicMaterial color="#F8F3E4" toneMapped={false} />
       </mesh>
 
-      {/* Mountain overlook asphalt turnout */}
+      {/* PBR Weathered Mountain Overlook Asphalt Turnout */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-        <planeGeometry args={[28, 18]} />
-        <meshStandardMaterial map={asphalt} roughness={0.85} />
+        <planeGeometry args={[32, 20]} />
+        <meshStandardMaterial
+          map={asphaltPbr.map}
+          normalMap={asphaltPbr.normalMap}
+          normalScale={new Vector2(0.8, 0.8)}
+          roughnessMap={asphaltPbr.wetRoughnessMap}
+          roughness={0.78}
+          metalness={0.14}
+          envMapIntensity={1.25}
+        />
       </mesh>
 
-      {/* Weathered steel overlook guardrail */}
+      {/* Galvanized PBR Steel Overlook Guardrail */}
       <group position={[0, 0, -5.2]}>
-        <mesh position={[0, 0.72, 0]}>
-          <boxGeometry args={[24, 0.34, 0.16]} />
-          <meshToonMaterial color="#D6D3CB" gradientMap={gradient3} />
+        <mesh position={[0, 0.7, 0]} castShadow receiveShadow>
+          <boxGeometry args={[28, 0.34, 0.14]} />
+          <meshStandardMaterial
+            map={guardrailPbr.map}
+            normalMap={guardrailPbr.normalMap}
+            roughnessMap={guardrailPbr.roughnessMap}
+            color="#DAD8D2"
+            metalness={0.74}
+            roughness={0.44}
+          />
         </mesh>
-        {[-9, -6, -3, 0, 3, 6, 9].map((px) => (
-          <mesh key={px} position={[px, 0.45, -0.08]}>
-            <cylinderGeometry args={[0.06, 0.06, 0.9, 6]} />
-            <meshToonMaterial color="#6B7280" gradientMap={gradient3} />
-          </mesh>
+        {[-12, -9, -6, -3, 0, 3, 6, 9, 12].map((px) => (
+          <group key={px} position={[px, 0.44, -0.09]}>
+            <mesh>
+              <boxGeometry args={[0.11, 0.92, 0.12]} />
+              <meshStandardMaterial color="#6D7480" metalness={0.75} roughness={0.45} />
+            </mesh>
+            <mesh position={[0, 0.44, 0.08]}>
+              <boxGeometry args={[0.14, 0.07, 0.05]} />
+              <meshStandardMaterial
+                color="#F5A623"
+                emissive="#F5A623"
+                emissiveIntensity={1.6}
+                toneMapped={false}
+              />
+            </mesh>
+          </group>
         ))}
       </group>
 
-      {/* Warm Japanese roadside streetlamp overlooking the turnout */}
-      <group position={[5.6, 0, -5.0]}>
-        <mesh position={[0, 3.2, 0]}>
-          <cylinderGeometry args={[0.1, 0.14, 6.4, 7]} />
-          <meshToonMaterial color="#4A453F" gradientMap={gradient3} />
+      {/* Tapered Japanese Roadside Sodium Streetlamp */}
+      <group position={[5.5, 0, -5.0]}>
+        <mesh position={[0, 3.2, 0]} castShadow>
+          <cylinderGeometry args={[0.09, 0.14, 6.4, 12]} />
+          <meshStandardMaterial color="#5E636B" metalness={0.62} roughness={0.48} />
         </mesh>
-        <mesh position={[-0.75, 5.8, 0.4]} rotation={[0, 0, 0.25]}>
-          <boxGeometry args={[1.7, 0.08, 0.08]} />
-          <meshToonMaterial color="#4A453F" gradientMap={gradient3} />
+        <mesh position={[-0.78, 5.8, 0.42]} rotation={[0, 0, 0.25]}>
+          <cylinderGeometry args={[0.038, 0.048, 1.85, 8]} />
+          <meshStandardMaterial color="#5E636B" metalness={0.72} roughness={0.42} />
         </mesh>
-        <mesh position={[-1.4, 5.95, 0.5]}>
-          <boxGeometry args={[0.45, 0.14, 0.28]} />
-          <meshBasicMaterial color="#F5C16C" toneMapped={false} />
+        <mesh position={[-1.45, 5.98, 0.52]}>
+          <boxGeometry args={[0.56, 0.12, 0.3]} />
+          <meshStandardMaterial color="#3E444D" metalness={0.75} roughness={0.38} />
+        </mesh>
+        <mesh position={[-1.45, 5.9, 0.52]}>
+          <boxGeometry args={[0.42, 0.07, 0.22]} />
+          <meshStandardMaterial
+            color="#FFD584"
+            emissive="#F7B34B"
+            emissiveIntensity={3.4}
+            toneMapped={false}
+          />
+        </mesh>
+        {/* Warm asphalt sodium light pool */}
+        <mesh position={[-1.6, 0.03, 0.9]} rotation={[-Math.PI / 2, 0, 0]}>
+          <planeGeometry args={[10.5, 10.5]} />
+          <meshBasicMaterial
+            map={glowTex}
+            color="#F5B258"
+            transparent
+            opacity={0.28}
+            blending={AdditiveBlending}
+            depthWrite={false}
+            toneMapped={false}
+          />
         </mesh>
       </group>
 
-      {/* Pine silhouettes framing the overlook */}
+      {/* Botanical Japanese Cedar & Pine Trees framing the mountain overlook (ZERO cones!) */}
       {[
-        [-8.5, -1.5, -7.8, 1.15],
-        [-5.2, -2.5, -9.2, 0.95],
-        [8.4, -2.0, -8.0, 1.2],
-        [11.2, -3.0, -10.5, 1.35],
-      ].map(([x, y, z, s], i) => (
-        <group key={i} position={[x, y, z]} scale={[s, s, s]}>
-          <mesh position={[0, 2.2, 0]}>
-            <cylinderGeometry args={[0.22, 0.34, 4.4, 6]} />
-            <meshToonMaterial color="#3A2D25" gradientMap={gradient3} />
-          </mesh>
-          <mesh position={[0, 5.5, 0]}>
-            <coneGeometry args={[2.2, 5.6, 7]} />
-            <meshToonMaterial color="#1D332B" gradientMap={gradient3} />
-          </mesh>
-          <mesh position={[0, 8.2, 0]}>
-            <coneGeometry args={[1.6, 4.5, 7]} />
-            <meshToonMaterial color="#243E34" gradientMap={gradient3} />
-          </mesh>
+        { pos: [-7.8, -1.6, -7.8] as [number, number, number], s: 8.6, tex: cedarTex },
+        { pos: [-4.4, -2.4, -9.2] as [number, number, number], s: 7.4, tex: pineTex },
+        { pos: [8.4, -2.0, -8.2] as [number, number, number], s: 9.2, tex: cedarTex },
+        { pos: [11.6, -3.0, -10.8] as [number, number, number], s: 10.4, tex: pineTex },
+      ].map((t, i) => (
+        <group key={i} position={t.pos}>
+          {[0, Math.PI / 3, (Math.PI * 2) / 3].map((rot, k) => (
+            <mesh key={k} position={[0, t.s * 0.5, 0]} rotation={[0, rot + i * 0.5, 0]}>
+              <planeGeometry args={[t.s * 0.72, t.s]} />
+              <meshStandardMaterial
+                map={t.tex}
+                color="#7B9E8E"
+                alphaTest={0.4}
+                roughness={0.86}
+                side={DoubleSide}
+              />
+            </mesh>
+          ))}
         </group>
       ))}
 
-      {/* Layered distant mountain ridge silhouettes */}
-      {[
-        [-32, -8, -58, 28, 36],
-        [-2, -10, -72, 38, 44],
-        [34, -8, -62, 32, 40],
-      ].map(([x, y, z, r, h], i) => (
-        <mesh key={i} position={[x, y + h / 2, z]}>
-          <coneGeometry args={[r, h, 6]} />
-          <meshToonMaterial color={i === 1 ? '#152238' : '#1B2A42'} gradientMap={gradient3} />
-        </mesh>
-      ))}
+      {/* Organic Continuous Layered Mountain Ridges (ZERO 6-sided pyramids!) */}
+      <mesh geometry={nearRidgeGeo}>
+        <meshStandardMaterial color="#162436" roughness={0.96} side={DoubleSide} />
+      </mesh>
+      <mesh geometry={farRidgeGeo}>
+        <meshStandardMaterial color="#1D2E46" roughness={0.98} side={DoubleSide} />
+      </mesh>
 
-      {/* Sparkling valley town lights far below */}
+      {/* Sparkling valley town lights far below the pass */}
       <instancedMesh ref={townRef} args={[undefined, undefined, townLights.length]}>
         <boxGeometry args={[1, 1, 1]} />
         <meshBasicMaterial toneMapped={false} />
       </instancedMesh>
 
-      {/* Parked player retro JDM tuner car angled heroically at the overlook */}
-      <group position={[1.45, 0, -0.4]} rotation={[0, -0.58, 0]}>
+      {/* Sculpted GLB Player Car angled heroically at the mountain overlook */}
+      <group position={[1.45, 0, -0.35]} rotation={[0, -0.6, 0]}>
         <CarVisual
           vehicleId={vehicleId}
           color={color}
@@ -179,10 +275,12 @@ function OverlookScene() {
           headlightTint={headlightTint}
           isLocal={true}
           timeOfDay="midnight"
-          outlinesEnabled={toonOutlines}
+          renderStyle={renderStyle}
           headlightQuality="high"
         />
       </group>
+
+      <Effects />
     </>
   );
 }
@@ -191,13 +289,14 @@ export function MenuBackground() {
   return (
     <div className="pointer-events-none fixed inset-0">
       <Canvas
+        shadows
         dpr={[1, 1.5]}
-        camera={{ position: [4.2, 1.9, 6.4], fov: 44 }}
-        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        camera={{ position: [4.2, 1.82, 6.2], fov: 42 }}
+        gl={{ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true }}
       >
         <OverlookScene />
       </Canvas>
-      <div className="absolute inset-0 bg-gradient-to-r from-[#15171B]/90 via-[#15171B]/42 to-transparent" />
+      <div className="absolute inset-0 bg-gradient-to-r from-[#0E1117]/88 via-[#0E1117]/38 to-transparent" />
     </div>
   );
 }

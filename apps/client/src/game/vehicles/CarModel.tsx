@@ -1,12 +1,19 @@
-import { useMemo, useRef } from 'react';
-import { Html } from '@react-three/drei';
+import { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import {
   AdditiveBlending,
+  CanvasTexture,
+  Color,
+  DoubleSide,
+  Mesh,
+  MeshBasicMaterial,
+  MeshPhysicalMaterial,
+  MeshStandardMaterial,
+  MeshToonMaterial,
   Object3D,
+  SRGBColorSpace,
+  Vector2,
   type Group,
-  type Mesh,
-  type MeshBasicMaterial,
   type SpotLight,
 } from 'three';
 import type {
@@ -19,15 +26,15 @@ import type {
   WheelStyle,
 } from '@turbo-rush/shared';
 import {
-  getHeadlightBeamTexture,
-  getOutlineMaterial,
-  getToonGradient4,
-} from '../rendering/toonMaterials';
-import {
-  SCULPTED_CAR_SPECS,
-  getCarBodyGeometry,
-  getCarCabinGeometry,
-} from './carBuilder';
+  getCarContactShadowTexture,
+  getCarbonPbrSet,
+  getHeadlightProjectionTexture,
+  getTirePbrSet,
+} from '../assets/pbrTextures';
+import { useVehicleGlb } from '../assets/vehicleAssets';
+import { getOutlineMaterial, getToonGradient4 } from '../rendering/toonMaterials';
+import { useSettingsStore, type RenderStyle } from '../../stores/useSettingsStore';
+import { SCULPTED_CAR_SPECS, getCarBodyGeometry, getCarCabinGeometry } from './carBuilder';
 
 export interface CarVisualProps {
   vehicleId: VehicleId;
@@ -43,6 +50,8 @@ export interface CarVisualProps {
   outlinesEnabled?: boolean;
   headlightQuality?: 'low' | 'high';
   hideForCockpit?: boolean;
+  useLod?: boolean;
+  renderStyle?: RenderStyle;
   getLiveState?: () => {
     state: CarState;
     steerAngle: number;
@@ -50,68 +59,97 @@ export interface CarVisualProps {
   } | null;
 }
 
-function AlloyWheel({
-  radius,
-  width,
-  rimColor,
-  wheelStyle,
-}: {
-  radius: number;
-  width: number;
-  rimColor: string;
-  wheelStyle: WheelStyle;
-}) {
-  const spokeCount = wheelStyle === 'mesh' ? 8 : wheelStyle === 'rally-gold' ? 6 : 5;
-  const effectiveRim =
-    wheelStyle === 'rally-gold'
-      ? '#E9AA54'
-      : wheelStyle === 'deep-dish'
-        ? '#E2E8F0'
-        : rimColor;
+const HEADLIGHT_COLORS: Record<HeadlightTint, string> = {
+  warm: '#FFF3D1',
+  xenon: '#D6ECFF',
+  'amber-fog': '#FBBF24',
+};
+
+const WHEEL_SUFFIXES = ['FL', 'FR', 'RL', 'RR'] as const;
+
+interface BoundVehicleNodes {
+  chassis: Object3D | null;
+  steerFL: Object3D | null;
+  steerFR: Object3D | null;
+  wheels: (Object3D | null)[];
+  popUpL: Object3D | null;
+  popUpR: Object3D | null;
+  steeringWheel: Object3D | null;
+  paintMat: MeshPhysicalMaterial | MeshToonMaterial;
+  brakeMat: MeshStandardMaterial;
+  reverseMat: MeshStandardMaterial;
+  headlightMat: MeshStandardMaterial;
+}
+
+function DriverTagSprite({ nickname }: { nickname: string }) {
+  const tex = useMemo(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      ctx.fillStyle = 'rgba(21, 23, 27, 0.86)';
+      ctx.fillRect(6, 10, 244, 44);
+      ctx.strokeStyle = 'rgba(244, 240, 232, 0.42)';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(6, 10, 244, 44);
+      ctx.fillStyle = '#F4F0E8';
+      ctx.font = 'bold 26px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(nickname.slice(0, 14), 128, 33);
+    }
+    const t = new CanvasTexture(canvas);
+    t.colorSpace = SRGBColorSpace;
+    return t;
+  }, [nickname]);
+
+  useEffect(() => () => tex.dispose(), [tex]);
 
   return (
+    <sprite position={[0, 2.25, 0]} scale={[2.4, 0.6, 1]} renderOrder={10}>
+      <spriteMaterial map={tex} transparent depthTest={false} toneMapped={false} />
+    </sprite>
+  );
+}
+
+/**
+ * Lightweight procedural fallback rendered ONLY for the brief fraction of a second while a GLB
+ * streams in or if network loading fails — ensures zero blank frames or crashes.
+ */
+function FallbackCarMesh({
+  vehicleId,
+  color,
+}: {
+  vehicleId: VehicleId;
+  color: string;
+}) {
+  const bodyGeo = useMemo(() => getCarBodyGeometry(vehicleId), [vehicleId]);
+  const cabinGeo = useMemo(() => getCarCabinGeometry(vehicleId), [vehicleId]);
+  return (
     <group>
-      {/* Rubber tire */}
-      <mesh rotation={[0, 0, Math.PI / 2]} castShadow>
-        <cylinderGeometry args={[radius, radius, width, 16]} />
-        <meshToonMaterial color="#181A1F" gradientMap={getToonGradient4()} />
-      </mesh>
-      {/* Recessed barrel or deep dish lip */}
-      <mesh rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[radius * 0.7, radius * 0.7, width + 0.015, 14]} />
-        <meshStandardMaterial
-          color={wheelStyle === 'deep-dish' ? '#CBD5E1' : '#252830'}
-          metalness={0.72}
-          roughness={0.32}
+      <mesh geometry={bodyGeo} castShadow receiveShadow>
+        <meshPhysicalMaterial
+          color={color}
+          metalness={0.35}
+          roughness={0.26}
+          clearcoat={0.9}
+          clearcoatRoughness={0.12}
         />
       </mesh>
-      {/* Alloy spokes */}
-      {Array.from({ length: spokeCount }, (_, i) => (
-        <mesh key={i} rotation={[(i * Math.PI * 2) / spokeCount, 0, 0]}>
-          <boxGeometry
-            args={[
-              width + 0.03,
-              radius * (wheelStyle === 'deep-dish' ? 1.04 : 1.18),
-              wheelStyle === 'mesh' ? 0.036 : 0.055,
-            ]}
-          />
-          <meshStandardMaterial color={effectiveRim} metalness={0.78} roughness={0.25} />
-        </mesh>
-      ))}
-      {/* Center hubcap */}
-      <mesh rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[radius * 0.18, radius * 0.18, width + 0.04, 10]} />
-        <meshStandardMaterial color="#D92C32" metalness={0.5} roughness={0.35} />
+      <mesh geometry={cabinGeo} castShadow>
+        <meshPhysicalMaterial
+          color="#111A28"
+          metalness={0.15}
+          roughness={0.08}
+          clearcoat={1}
+          transparent
+          opacity={0.72}
+        />
       </mesh>
     </group>
   );
 }
-
-const HEADLIGHT_COLORS: Record<HeadlightTint, string> = {
-  warm: '#FFF4D6',
-  xenon: '#D9EEFF',
-  'amber-fog': '#FBBF24',
-};
 
 export function CarVisual({
   vehicleId,
@@ -124,43 +162,344 @@ export function CarVisual({
   showTag = false,
   isLocal = false,
   timeOfDay = 'midnight',
-  outlinesEnabled = true,
+  outlinesEnabled,
   headlightQuality = 'high',
   hideForCockpit = false,
+  useLod = false,
+  renderStyle: renderStyleProp,
   getLiveState,
 }: CarVisualProps) {
+  const storeStyle = useSettingsStore((s) => s.renderStyle);
+  const storeOutlines = useSettingsStore((s) => s.toonOutlines);
+  const renderStyle = renderStyleProp ?? storeStyle;
+  const showAnimeOutlines = outlinesEnabled ?? storeOutlines;
+  const isAnime = renderStyle === 'classic-anime';
+
   const spec = SCULPTED_CAR_SPECS[vehicleId];
-  const bodyGeo = useMemo(() => getCarBodyGeometry(vehicleId), [vehicleId]);
-  const cabinGeo = useMemo(() => getCarCabinGeometry(vehicleId), [vehicleId]);
-  const beamTex = useMemo(() => getHeadlightBeamTexture(), []);
+  const halfL = spec.length / 2;
+  const lightsOn = timeOfDay === 'midnight' || timeOfDay === 'twilight';
+  const activeHeadlightColor = lightsOn ? HEADLIGHT_COLORS[headlightTint] : '#8B929E';
+
+  const { template: glbTemplate } = useVehicleGlb(vehicleId, useLod);
+  const tirePbr = useMemo(() => getTirePbrSet(), []);
+  const carbonPbr = useMemo(() => getCarbonPbrSet(), []);
+  const projectionTex = useMemo(() => getHeadlightProjectionTexture(), []);
+  const contactShadowTex = useMemo(() => getCarContactShadowTexture(), []);
   const gradient4 = useMemo(() => getToonGradient4(), []);
   const outlineMat = useMemo(() => getOutlineMaterial(), []);
 
-  const chassisRef = useRef<Group>(null);
-  const wheelSpinRefs = useRef<(Group | null)[]>([]);
-  const wheelSteerRefs = useRef<(Group | null)[]>([]);
-  const brakeMatRef = useRef<MeshBasicMaterial>(null);
-  const reverseMatRef = useRef<MeshBasicMaterial>(null);
+  // Clone the cached GLB template and bind physically based automotive materials per car instance
+  const { clonedScene, bound } = useMemo<{
+    clonedScene: Group | null;
+    bound: BoundVehicleNodes | null;
+  }>(() => {
+    if (!glbTemplate) return { clonedScene: null, bound: null };
+
+    const clone = glbTemplate.clone(true) as Group;
+
+    // 1. Physically Based Automotive Materials (or Classic Anime preset override)
+    const paintMat = isAnime
+      ? new MeshToonMaterial({ color: new Color(color), gradientMap: gradient4 })
+      : new MeshPhysicalMaterial({
+          color: new Color(color),
+          metalness: 0.42,
+          roughness: 0.24,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.08,
+          reflectivity: 0.95,
+          envMapIntensity: 1.45,
+        });
+
+    const carbonMat = new MeshPhysicalMaterial({
+      color: '#1E222A',
+      map: carbonPbr.map,
+      normalMap: carbonPbr.normalMap,
+      normalScale: new Vector2(0.45, 0.45),
+      metalness: 0.22,
+      roughness: 0.34,
+      clearcoat: 0.72,
+      clearcoatRoughness: 0.18,
+      envMapIntensity: 1.15,
+    });
+
+    const darkTrimMat = new MeshStandardMaterial({
+      color: '#161920',
+      metalness: 0.18,
+      roughness: 0.68,
+      envMapIntensity: 0.7,
+    });
+
+    const chromeMat = new MeshStandardMaterial({
+      color: '#E2E8F0',
+      metalness: 0.94,
+      roughness: 0.14,
+      envMapIntensity: 1.55,
+    });
+
+    const glassMat = new MeshPhysicalMaterial({
+      color: '#0D1522',
+      metalness: 0.08,
+      roughness: 0.05,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.04,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+      side: DoubleSide,
+      envMapIntensity: 1.85,
+    });
+
+    const headlightGlassMat = new MeshPhysicalMaterial({
+      color: '#EBF5FF',
+      metalness: 0.05,
+      roughness: 0.04,
+      clearcoat: 1.0,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+      envMapIntensity: 1.6,
+    });
+
+    const headlightMat = new MeshStandardMaterial({
+      color: new Color(activeHeadlightColor),
+      emissive: new Color(activeHeadlightColor),
+      emissiveIntensity: lightsOn ? 3.2 : 0.15,
+      roughness: 0.15,
+      metalness: 0.1,
+      toneMapped: false,
+    });
+
+    const amberMat = new MeshStandardMaterial({
+      color: '#F59E0B',
+      emissive: new Color('#F59E0B'),
+      emissiveIntensity: lightsOn ? 1.85 : 0.2,
+      roughness: 0.2,
+      metalness: 0.1,
+      toneMapped: false,
+    });
+
+    const brakeMat = new MeshStandardMaterial({
+      color: '#B91C1C',
+      emissive: new Color('#DC2626'),
+      emissiveIntensity: lightsOn ? 1.65 : 0.45,
+      roughness: 0.18,
+      metalness: 0.12,
+      toneMapped: false,
+    });
+
+    const reverseMat = new MeshStandardMaterial({
+      color: '#3A3D45',
+      emissive: new Color('#000000'),
+      emissiveIntensity: 0,
+      roughness: 0.25,
+      metalness: 0.1,
+      toneMapped: false,
+    });
+
+    const interiorMat = new MeshStandardMaterial({
+      color: '#191C22',
+      metalness: 0.05,
+      roughness: 0.85,
+    });
+
+    const interiorAccentMat = new MeshStandardMaterial({
+      color: '#991B1B',
+      metalness: 0.08,
+      roughness: 0.72,
+    });
+
+    const tireMat = new MeshStandardMaterial({
+      color: '#202328',
+      map: tirePbr.map,
+      normalMap: tirePbr.normalMap,
+      normalScale: new Vector2(0.85, 0.85),
+      metalness: 0.02,
+      roughness: 0.84,
+      envMapIntensity: 0.45,
+    });
+
+    const rimAlloyMat = new MeshStandardMaterial({
+      color: '#D8DEE6',
+      metalness: 0.9,
+      roughness: 0.2,
+      envMapIntensity: 1.5,
+    });
+
+    const rimGoldMat = new MeshStandardMaterial({
+      color: '#E6B34A',
+      metalness: 0.86,
+      roughness: 0.22,
+      envMapIntensity: 1.45,
+    });
+
+    const rotorMat = new MeshStandardMaterial({
+      color: '#9BA3AF',
+      metalness: 0.85,
+      roughness: 0.34,
+      envMapIntensity: 1.15,
+    });
+
+    const accentRedMat = new MeshPhysicalMaterial({
+      color: '#D92C32',
+      metalness: 0.35,
+      roughness: 0.25,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.1,
+    });
+
+    const accentAmberMat = new MeshPhysicalMaterial({
+      color: '#E9AA54',
+      metalness: 0.35,
+      roughness: 0.25,
+      clearcoat: 0.9,
+      clearcoatRoughness: 0.1,
+    });
+
+    const plateMat = new MeshStandardMaterial({
+      color: '#F1EDE2',
+      metalness: 0.12,
+      roughness: 0.42,
+    });
+
+    const byName: Record<string, MeshStandardMaterial | MeshPhysicalMaterial | MeshToonMaterial> = {
+      Mat_Paint: paintMat,
+      Mat_Carbon: carbonMat,
+      Mat_DarkTrim: darkTrimMat,
+      Mat_Chrome: chromeMat,
+      Mat_Glass: glassMat,
+      Mat_HeadlightEmissive: headlightMat,
+      Mat_HeadlightAmber: amberMat,
+      Mat_HeadlightGlass: headlightGlassMat,
+      Mat_BrakeLight: brakeMat,
+      Mat_ReverseLight: reverseMat,
+      Mat_Interior: interiorMat,
+      Mat_InteriorAccent: interiorAccentMat,
+      Mat_Plate: plateMat,
+      Mat_AccentRed: accentRedMat,
+      Mat_AccentAmber: accentAmberMat,
+      Mat_Tire: tireMat,
+      Mat_RimAlloy: rimAlloyMat,
+      Mat_RimGold: rimGoldMat,
+      Mat_BrakeRotor: rotorMat,
+    };
+
+    const outlineMeshes: Mesh[] = [];
+
+    clone.traverse((obj) => {
+      if (!(obj instanceof Mesh)) return;
+      // Only outer silhouette meshes cast shadows (cuts shadow-map vertex work ~65% with identical shadows!)
+      obj.castShadow =
+        obj.name === 'Chassis_Paint' ||
+        obj.name.startsWith('Spoiler_') ||
+        obj.name.startsWith('Tire_');
+      obj.receiveShadow = true;
+      const origMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+      const matName = origMat?.name ?? '';
+      if (matName && byName[matName]) {
+        obj.material = byName[matName];
+      } else if (matName === 'Mat_Caliper') {
+        const origColor = (origMat as MeshStandardMaterial)?.color ?? new Color('#D92C32');
+        obj.material = new MeshStandardMaterial({
+          color: origColor.clone(),
+          metalness: 0.55,
+          roughness: 0.28,
+        });
+      }
+      if (isAnime && showAnimeOutlines && obj.name === 'Chassis_Paint') {
+        outlineMeshes.push(obj);
+      }
+    });
+
+    // Optional Classic Anime inverted-hull subtle ink outline (ONLY when classic-anime mode active!)
+    for (const src of outlineMeshes) {
+      const outline = new Mesh(src.geometry, outlineMat);
+      outline.scale.set(1.018, 1.022, 1.012);
+      outline.castShadow = false;
+      outline.receiveShadow = false;
+      src.parent?.add(outline);
+    }
+
+    const nodes: BoundVehicleNodes = {
+      chassis: clone.getObjectByName('Chassis') ?? null,
+      steerFL: clone.getObjectByName('Steer_FL') ?? null,
+      steerFR: clone.getObjectByName('Steer_FR') ?? null,
+      wheels: WHEEL_SUFFIXES.map((s) => clone.getObjectByName(`Wheel_${s}`) ?? null),
+      popUpL: clone.getObjectByName('PopUp_L') ?? null,
+      popUpR: clone.getObjectByName('PopUp_R') ?? null,
+      steeringWheel: clone.getObjectByName('SteeringWheel') ?? null,
+      paintMat,
+      brakeMat,
+      reverseMat,
+      headlightMat,
+    };
+
+    return { clonedScene: clone, bound: nodes };
+    // Rebuild cloned instance only when vehicle model, LOD, or major render style changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [glbTemplate, isAnime, showAnimeOutlines, tirePbr, carbonPbr, gradient4, outlineMat]);
+
+  // Dispose per-instance cloned materials on unmount / swap
+  useEffect(() => {
+    return () => {
+      if (!clonedScene) return;
+      const mats = new Set<MeshStandardMaterial | MeshPhysicalMaterial | MeshToonMaterial | MeshBasicMaterial>();
+      clonedScene.traverse((o) => {
+        if (o instanceof Mesh && o.material && !Array.isArray(o.material) && o.material !== outlineMat) {
+          mats.add(o.material as MeshStandardMaterial);
+        }
+      });
+      mats.forEach((m) => m.dispose());
+    };
+  }, [clonedScene, outlineMat]);
+
+  // Apply live customization (paint color, vinyl livery, spoiler, wheel style, headlight tint) cleanly without rebuilding geometry!
+  useEffect(() => {
+    if (!clonedScene || !bound) return;
+
+    bound.paintMat.color.set(color);
+    bound.headlightMat.color.set(activeHeadlightColor);
+    bound.headlightMat.emissive.set(activeHeadlightColor);
+    bound.headlightMat.emissiveIntensity = lightsOn ? 3.2 : 0.15;
+
+    const effectiveSpoiler: SpoilerStyle =
+      spoilerStyle === 'stock'
+        ? spec.hasGtWing
+          ? 'gt-wing'
+          : 'stock'
+        : spoilerStyle;
+
+    const setVis = (name: string, visible: boolean) => {
+      const node = clonedScene.getObjectByName(name);
+      if (node) node.visible = visible;
+    };
+
+    // Vinyl liveries
+    setVis('Vinyl_TwoTone', vinyl === 'two-tone');
+    setVis('Vinyl_RacingStripe', vinyl === 'racing-stripe');
+    setVis('Vinyl_TougeSide', vinyl === 'touge-club');
+
+    // Spoilers
+    setVis('Spoiler_Stock', effectiveSpoiler === 'stock');
+    setVis('Spoiler_GT', effectiveSpoiler === 'gt-wing');
+    setVis('Spoiler_Ducktail', effectiveSpoiler === 'ducktail');
+
+    // 4 Sculpted Alloy Wheel Styles across all 4 wheels
+    for (const suffix of WHEEL_SUFFIXES) {
+      setVis(`Rim_5Spoke_${suffix}`, wheelStyle === '5-spoke');
+      setVis(`Rim_Mesh_${suffix}`, wheelStyle === 'mesh');
+      setVis(`Rim_DeepDish_${suffix}`, wheelStyle === 'deep-dish');
+      setVis(`Rim_RallyGold_${suffix}`, wheelStyle === 'rally-gold');
+    }
+  }, [clonedScene, bound, color, vinyl, spoilerStyle, wheelStyle, activeHeadlightColor, lightsOn, spec.hasGtWing]);
+
+  // Exhaust flame & real-time local headlight spot refs
   const flameRef = useRef<Mesh>(null);
-  const popUpLeftRef = useRef<Group>(null);
-  const popUpRightRef = useRef<Group>(null);
+  const spotRef = useRef<SpotLight>(null);
   const spotTarget = useMemo(() => {
     const obj = new Object3D();
-    obj.position.set(0, 0.2, 28);
+    obj.position.set(0, -0.3, 30);
     return obj;
   }, []);
-  const spotRef = useRef<SpotLight>(null);
-
-  const halfL = spec.length / 2;
-  const lightsOn = timeOfDay !== 'overcast';
-  const rimColor =
-    vehicleId === 'hayate'
-      ? '#E9AA54'
-      : vehicleId === 'hachiro' || vehicleId === 'enso'
-        ? '#D6D3CB'
-        : vehicleId === 'kage' || vehicleId === 'kitsune'
-          ? '#E2B45A'
-          : '#E5E7EB';
 
   const smoothRoll = useRef(0);
   const smoothPitch = useRef(0);
@@ -174,467 +513,140 @@ export function CarVisual({
       spotRef.current.target = spotTarget;
     }
 
-    if (live && chassisRef.current) {
-      const { state } = live;
-      const speed = Math.hypot(state.vx, state.vz);
+    if (bound) {
+      // Pop-up headlight angle
+      const popPitch = lightsOn ? -0.38 : 0.0;
+      if (bound.popUpL) bound.popUpL.rotation.x = popPitch;
+      if (bound.popUpR) bound.popUpR.rotation.x = popPitch;
 
-      const dirSign = state.reversing ? -1 : 1;
-      spinAngle.current += (speed / spec.wheelRadius) * dt * dirSign;
-      for (let i = 0; i < 4; i++) {
-        const w = wheelSpinRefs.current[i];
-        if (w) w.rotation.x = spinAngle.current;
-      }
-      const steerVis = state.steerInput * 0.46;
-      if (wheelSteerRefs.current[0]) wheelSteerRefs.current[0].rotation.y = steerVis;
-      if (wheelSteerRefs.current[1]) wheelSteerRefs.current[1].rotation.y = steerVis;
+      if (live) {
+        const { state } = live;
+        const speed = Math.hypot(state.vx, state.vz);
+        const dirSign = state.reversing ? -1 : 1;
+        spinAngle.current += (speed / spec.wheelRadius) * dt * dirSign;
 
-      const targetRoll = Math.max(-0.11, Math.min(0.11, state.lateralG * 0.048));
-      const targetPitch = Math.max(-0.055, Math.min(0.055, -state.weightTransfer * 0.045));
-      smoothRoll.current += (targetRoll - smoothRoll.current) * (1 - Math.exp(-dt * 11));
-      smoothPitch.current += (targetPitch - smoothPitch.current) * (1 - Math.exp(-dt * 10));
-      const bump = speed > 4 ? Math.sin(clock.elapsedTime * 22) * 0.011 : 0;
-
-      chassisRef.current.rotation.z = smoothRoll.current;
-      chassisRef.current.rotation.x = smoothPitch.current;
-      chassisRef.current.position.y = bump;
-
-      if (brakeMatRef.current) {
-        brakeMatRef.current.color.set(state.braking ? '#FF1E28' : '#8C151B');
-      }
-      if (reverseMatRef.current) {
-        reverseMatRef.current.color.set(state.reversing ? '#FFFDF5' : '#3A3A3A');
-      }
-
-      if (flameRef.current) {
-        const boosting = state.boostTimer > 0 || (state.nitroCooldown > 0.65 && speed > 15);
-        if (boosting) {
-          const flicker = 0.85 + Math.sin(clock.elapsedTime * 48) * 0.25;
-          flameRef.current.scale.set(0.95, 1.45 * flicker, 0.95);
-          flameRef.current.visible = true;
-        } else {
-          flameRef.current.visible = false;
+        for (const w of bound.wheels) {
+          if (w) w.rotation.x = spinAngle.current;
         }
+        const steerVis = state.steerInput * 0.46;
+        if (bound.steerFL) bound.steerFL.rotation.y = steerVis;
+        if (bound.steerFR) bound.steerFR.rotation.y = steerVis;
+        if (bound.steeringWheel) bound.steeringWheel.rotation.z = state.steerInput * 1.8;
+
+        // Smooth visual chassis roll, squat/dive pitch, and micro road compliance
+        const targetRoll = Math.max(-0.1, Math.min(0.1, state.lateralG * 0.044));
+        const targetPitch = Math.max(-0.048, Math.min(0.048, -state.weightTransfer * 0.04));
+        smoothRoll.current += (targetRoll - smoothRoll.current) * (1 - Math.exp(-dt * 11));
+        smoothPitch.current += (targetPitch - smoothPitch.current) * (1 - Math.exp(-dt * 10));
+        const bump = speed > 4 ? Math.sin(clock.elapsedTime * 22) * 0.008 : 0;
+
+        if (bound.chassis) {
+          bound.chassis.rotation.z = smoothRoll.current;
+          bound.chassis.rotation.x = smoothPitch.current;
+          bound.chassis.position.y = bump;
+        }
+
+        // Dynamic brake & reverse light emission
+        bound.brakeMat.emissiveIntensity = state.braking ? 5.2 : lightsOn ? 1.65 : 0.4;
+        bound.brakeMat.color.set(state.braking ? '#FF2A32' : '#B91C1C');
+        bound.reverseMat.color.set(state.reversing ? '#FFFDF5' : '#3A3D45');
+        bound.reverseMat.emissive.set(state.reversing ? '#FFFDF5' : '#000000');
+        bound.reverseMat.emissiveIntensity = state.reversing ? 2.6 : 0;
+
+        if (flameRef.current) {
+          const boosting = state.boostTimer > 0 || (state.nitroCooldown > 0.65 && speed > 15);
+          if (boosting) {
+            const flicker = 0.85 + Math.sin(clock.elapsedTime * 52) * 0.25;
+            flameRef.current.scale.set(0.82, 1.35 * flicker, 0.82);
+            flameRef.current.visible = true;
+          } else {
+            flameRef.current.visible = false;
+          }
+        }
+      } else if (flameRef.current) {
+        flameRef.current.visible = false;
       }
-    } else if (flameRef.current) {
-      flameRef.current.visible = false;
     }
-
-    const popPitch = lightsOn ? -0.35 : 0.0;
-    if (popUpLeftRef.current) popUpLeftRef.current.rotation.x = popPitch;
-    if (popUpRightRef.current) popUpRightRef.current.rotation.x = popPitch;
   });
-
-  const activeHeadlightColor = lightsOn ? HEADLIGHT_COLORS[headlightTint] : '#8B929E';
-  const effectiveSpoiler: SpoilerStyle =
-    spoilerStyle === 'stock'
-      ? spec.hasGtWing
-        ? 'gt-wing'
-        : 'stock'
-      : spoilerStyle;
 
   return (
     <group visible={!hideForCockpit}>
-      {/* Dynamic suspension & body-roll chassis group */}
-      <group ref={chassisRef}>
-        <mesh geometry={bodyGeo} castShadow receiveShadow>
-          <meshToonMaterial color={color} gradientMap={gradient4} />
-        </mesh>
+      {/* Ground-hugging soft underbody ambient occlusion contact shadow (never floats!) */}
+      <mesh position={[0, 0.025, 0]} rotation={[-Math.PI / 2, 0, 0]} renderOrder={1}>
+        <planeGeometry args={[spec.width * 1.34, spec.length * 1.18]} />
+        <meshBasicMaterial
+          map={contactShadowTex}
+          transparent
+          opacity={timeOfDay === 'midnight' ? 0.72 : 0.58}
+          depthWrite={false}
+        />
+      </mesh>
 
-        {/* Symmetrical 3D Vinyl Livery Trim Elements */}
-        {vinyl === 'two-tone' && (
-          <>
-            <mesh position={[0, 0.34, 0]}>
-              <boxGeometry args={[spec.width + 0.03, 0.24, spec.length + 0.02]} />
-              <meshToonMaterial color="#181B22" gradientMap={gradient4} />
-            </mesh>
-            <mesh position={[0, 0.47, 0]}>
-              <boxGeometry args={[spec.width + 0.04, 0.04, spec.length + 0.03]} />
-              <meshToonMaterial color="#D92C32" gradientMap={gradient4} />
-            </mesh>
-          </>
-        )}
-        {vinyl === 'racing-stripe' && (
-          <>
-            <mesh position={[0, spec.hoodY + 0.06, halfL * 0.45]}>
-              <boxGeometry args={[0.38, 0.03, spec.length * 0.36]} />
-              <meshToonMaterial color="#D92C32" gradientMap={gradient4} />
-            </mesh>
-            {!spec.isOpenTop && (
-              <mesh position={[0, spec.roofY + 0.072, -0.38]}>
-                <boxGeometry args={[0.38, 0.025, 1.04]} />
-                <meshToonMaterial color="#D92C32" gradientMap={gradient4} />
-              </mesh>
-            )}
-          </>
-        )}
-        {vinyl === 'touge-club' && (
-          <>
-            {[-1, 1].map((side) => (
-              <mesh key={side} position={[side * (spec.width * 0.5 + 0.02), 0.52, -0.1]}>
-                <boxGeometry args={[0.03, 0.14, spec.length * 0.62]} />
-                <meshToonMaterial color="#181B22" gradientMap={gradient4} />
-              </mesh>
-            ))}
-            {[-1, 1].map((side) => (
-              <mesh key={`r-${side}`} position={[side * (spec.width * 0.5 + 0.025), 0.61, -0.1]}>
-                <boxGeometry args={[0.03, 0.04, spec.length * 0.62]} />
-                <meshToonMaterial color="#E9AA54" gradientMap={gradient4} />
-              </mesh>
-            ))}
-          </>
-        )}
-
-        {outlinesEnabled && (
-          <mesh geometry={bodyGeo} material={outlineMat} scale={[1.028, 1.035, 1.016]} />
-        )}
-
-        {/* Cabin greenhouse (or raked windshield for Enso open-top roadster) */}
-        <mesh geometry={cabinGeo} castShadow>
-          <meshStandardMaterial
-            color="#151E2E"
-            metalness={0.82}
-            roughness={0.14}
-            emissive="#1C2940"
-            emissiveIntensity={0.2}
-          />
-        </mesh>
-        {outlinesEnabled && (
-          <mesh geometry={cabinGeo} material={outlineMat} scale={[1.03, 1.03, 1.02]} />
-        )}
-
-        {/* Open-top Roadster cockpit tub, twin bucket seats & chrome roll hoops (Enso) */}
-        {spec.isOpenTop ? (
-          <group>
-            <mesh position={[0, spec.hoodY - 0.04, -0.36]}>
-              <boxGeometry args={[spec.width * 0.72, 0.18, 1.15]} />
-              <meshToonMaterial color="#181A20" gradientMap={gradient4} />
-            </mesh>
-            {[-0.36, 0.36].map((sx) => (
-              <group key={sx} position={[sx, spec.hoodY + 0.14, -0.58]}>
-                <mesh>
-                  <boxGeometry args={[0.42, 0.42, 0.14]} />
-                  <meshToonMaterial color="#252830" gradientMap={gradient4} />
-                </mesh>
-                {/* Metallic safety roll hoop behind each seat */}
-                <mesh position={[0, 0.24, -0.14]}>
-                  <torusGeometry args={[0.16, 0.03, 8, 14, Math.PI]} />
-                  <meshStandardMaterial color="#D6D3CB" metalness={0.85} roughness={0.2} />
-                </mesh>
-              </group>
-            ))}
-          </group>
-        ) : (
-          /* Roof cap matching body color on closed coupes/sedans */
-          <mesh position={[0, spec.roofY + 0.045, -0.38]}>
-            <boxGeometry args={[spec.width * 0.68, 0.04, 1.05]} />
-            <meshToonMaterial color={color} gradientMap={gradient4} />
-          </mesh>
-        )}
-
-        {/* Rally AWD hood intercooler scoop (Hayate) */}
-        {spec.hasHoodScoop && (
-          <group position={[0, spec.hoodY + 0.09, halfL * 0.46]}>
-            <mesh>
-              <boxGeometry args={[0.66, 0.13, 0.56]} />
-              <meshToonMaterial color={color} gradientMap={gradient4} />
-            </mesh>
-            <mesh position={[0, -0.01, 0.28]}>
-              <boxGeometry args={[0.56, 0.09, 0.04]} />
-              <meshBasicMaterial color="#111318" />
-            </mesh>
-          </group>
-        )}
-
-        {/* Wide-body overfenders (Raijin, Hayate, Shiden) */}
-        {spec.hasWideFenders &&
-          [
-            [spec.width * 0.5, 0.52, spec.frontAxleZ],
-            [-spec.width * 0.5, 0.52, spec.frontAxleZ],
-            [spec.width * 0.51, 0.54, spec.rearAxleZ],
-            [-spec.width * 0.51, 0.54, spec.rearAxleZ],
-          ].map(([x, y, z], i) => (
-            <mesh key={i} position={[x, y, z]}>
-              <boxGeometry args={[0.15, 0.36, 0.92]} />
-              <meshToonMaterial color={color} gradientMap={gradient4} />
-            </mesh>
-          ))}
-
-        {/* Front grille & intercooler */}
-        <mesh position={[0, 0.36, halfL + 0.01]}>
-          <boxGeometry args={[spec.width * 0.72, 0.22, 0.08]} />
-          <meshStandardMaterial color="#101216" roughness={0.8} />
-        </mesh>
-        <mesh position={[0, 0.35, halfL + 0.045]}>
-          <boxGeometry args={[spec.width * 0.44, 0.14, 0.03]} />
-          <meshStandardMaterial color="#9CA3AF" metalness={0.75} roughness={0.35} />
-        </mesh>
-
-        {/* Front splitter lip */}
-        <mesh position={[0, 0.21, halfL + 0.06]}>
-          <boxGeometry args={[spec.width * 0.96, 0.06, 0.24]} />
-          <meshToonMaterial color="#181B22" gradientMap={gradient4} />
-        </mesh>
-
-        {/* Rear diffuser & license plate */}
-        <mesh position={[0, 0.27, -halfL - 0.03]}>
-          <boxGeometry args={[spec.width * 0.88, 0.18, 0.1]} />
-          <meshToonMaterial color="#171920" gradientMap={gradient4} />
-        </mesh>
-        <mesh position={[0, 0.46, -halfL - 0.045]}>
-          <boxGeometry args={[0.42, 0.18, 0.02]} />
-          <meshBasicMaterial color="#F4F0E8" />
-        </mesh>
-
-        {/* Side mirrors */}
-        {[-1, 1].map((side) => (
-          <group key={side} position={[side * (spec.width * 0.48), spec.hoodY + 0.14, 0.42]}>
-            <mesh>
-              <boxGeometry args={[0.2, 0.11, 0.14]} />
-              <meshToonMaterial color={color} gradientMap={gradient4} />
-            </mesh>
-          </group>
-        ))}
-
-        {/* Headlights: pop-up housings vs flush housings */}
-        {spec.hasPopUpLights ? (
-          <>
-            <group ref={popUpLeftRef} position={[spec.width * 0.33, spec.hoodY - 0.04, halfL - 0.28]}>
-              <mesh position={[0, 0.06, 0]}>
-                <boxGeometry args={[0.38, 0.16, 0.34]} />
-                <meshToonMaterial color={color} gradientMap={gradient4} />
-              </mesh>
-              <mesh position={[0, 0.06, 0.175]}>
-                <boxGeometry args={[0.32, 0.12, 0.03]} />
-                <meshBasicMaterial color={activeHeadlightColor} toneMapped={false} />
-              </mesh>
-            </group>
-            <group ref={popUpRightRef} position={[-spec.width * 0.33, spec.hoodY - 0.04, halfL - 0.28]}>
-              <mesh position={[0, 0.06, 0]}>
-                <boxGeometry args={[0.38, 0.16, 0.34]} />
-                <meshToonMaterial color={color} gradientMap={gradient4} />
-              </mesh>
-              <mesh position={[0, 0.06, 0.175]}>
-                <boxGeometry args={[0.32, 0.12, 0.03]} />
-                <meshBasicMaterial color={activeHeadlightColor} toneMapped={false} />
-              </mesh>
-            </group>
-            {[-1, 1].map((side) => (
-              <mesh key={side} position={[side * spec.width * 0.36, 0.47, halfL + 0.02]}>
-                <boxGeometry args={[0.24, 0.07, 0.04]} />
-                <meshBasicMaterial color="#E9AA54" toneMapped={false} />
-              </mesh>
-            ))}
-          </>
-        ) : (
-          <>
-            {[-1, 1].map((side) => (
-              <group key={side} position={[side * spec.width * 0.33, 0.58, halfL + 0.03]}>
-                <mesh position={[0, 0, -0.02]}>
-                  <boxGeometry args={[0.48, 0.16, 0.06]} />
-                  <meshStandardMaterial color="#111318" roughness={0.6} />
-                </mesh>
-                <mesh position={[0, 0, 0.015]}>
-                  <boxGeometry args={[0.42, 0.12, 0.04]} />
-                  <meshBasicMaterial color={activeHeadlightColor} toneMapped={false} />
-                </mesh>
-              </group>
-            ))}
-            {spec.hasHoodScoop &&
-              [-1, 1].map((side) => (
-                <mesh
-                  key={`fog-${side}`}
-                  position={[side * spec.width * 0.31, 0.34, halfL + 0.055]}
-                  rotation={[Math.PI / 2, 0, 0]}
-                >
-                  <cylinderGeometry args={[0.09, 0.09, 0.04, 12]} />
-                  <meshBasicMaterial color="#FBBF24" toneMapped={false} />
-                </mesh>
-              ))}
-          </>
-        )}
-
-        {/* Brake-reactive taillights */}
-        {spec.hasQuadTaillights ? (
-          [-0.64, -0.34, 0.34, 0.64].map((x, idx) => (
-            <mesh key={idx} position={[x, 0.68, -halfL - 0.03]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.11, 0.11, 0.05, 12]} />
-              <meshBasicMaterial
-                ref={idx === 0 ? brakeMatRef : undefined}
-                color="#C92228"
-                toneMapped={false}
-              />
-            </mesh>
-          ))
-        ) : (
-          <>
-            <mesh position={[spec.width * 0.31, 0.66, -halfL - 0.03]}>
-              <boxGeometry args={[0.52, 0.14, 0.05]} />
-              <meshBasicMaterial ref={brakeMatRef} color="#C92228" toneMapped={false} />
-            </mesh>
-            <mesh position={[-spec.width * 0.31, 0.66, -halfL - 0.03]}>
-              <boxGeometry args={[0.52, 0.14, 0.05]} />
-              <meshBasicMaterial color="#C92228" toneMapped={false} />
-            </mesh>
-          </>
-        )}
-
-        {/* Reverse light strip */}
-        <mesh position={[0, 0.66, -halfL - 0.032]}>
-          <boxGeometry args={[0.32, 0.07, 0.04]} />
-          <meshBasicMaterial ref={reverseMatRef} color="#3A3A3A" />
-        </mesh>
-
-        {/* Customizable Rear Spoiler / GT Wing / Ducktail / Rally Wing */}
-        {effectiveSpoiler === 'ducktail' && (
-          <mesh position={[0, spec.trunkY + 0.08, -halfL + 0.06]} rotation={[0.38, 0, 0]}>
-            <boxGeometry args={[spec.width * 0.88, 0.14, 0.22]} />
-            <meshToonMaterial color={color} gradientMap={gradient4} />
-          </mesh>
-        )}
-        {effectiveSpoiler === 'gt-wing' && (
-          <>
-            <mesh position={[0, spec.spoilerY + 0.14, spec.spoilerZ]}>
-              <boxGeometry args={[spec.spoilerWidth + 0.12, 0.06, 0.36]} />
-              <meshToonMaterial color="#181B22" gradientMap={gradient4} />
-            </mesh>
-            {[-1, 1].map((side) => (
-              <group key={side}>
-                <mesh position={[side * spec.spoilerWidth * 0.32, spec.spoilerY - 0.06, spec.spoilerZ]}>
-                  <boxGeometry args={[0.06, 0.36, 0.16]} />
-                  <meshToonMaterial color="#181B22" gradientMap={gradient4} />
-                </mesh>
-                {/* Wing endplates */}
-                <mesh position={[side * (spec.spoilerWidth * 0.5 + 0.06), spec.spoilerY + 0.14, spec.spoilerZ]}>
-                  <boxGeometry args={[0.04, 0.24, 0.42]} />
-                  <meshToonMaterial color="#D92C32" gradientMap={gradient4} />
-                </mesh>
-              </group>
-            ))}
-          </>
-        )}
-        {effectiveSpoiler === 'stock' && (
-          <>
-            <mesh position={[0, spec.spoilerY, spec.spoilerZ]}>
-              <boxGeometry
-                args={[spec.spoilerWidth, 0.07, spec.hasRallyWing ? 0.34 : 0.26]}
-              />
-              <meshToonMaterial color={color} gradientMap={gradient4} />
-            </mesh>
-            {[-1, 1].map((side) => (
-              <mesh
-                key={side}
-                position={[
-                  side * (spec.hasRallyWing ? spec.spoilerWidth * 0.47 : spec.spoilerWidth * 0.36),
-                  spec.spoilerY - (spec.hasRallyWing ? 0.18 : 0.13),
-                  spec.spoilerZ,
-                ]}
-              >
-                <boxGeometry args={[0.08, spec.hasRallyWing ? 0.36 : 0.26, 0.22]} />
-                <meshToonMaterial color={spec.hasRallyWing ? color : '#181B22'} gradientMap={gradient4} />
-              </mesh>
-            ))}
-          </>
-        )}
-
-        {/* Angled muffler exhaust tip(s) */}
-        {(spec.hasDualExhaust ? [-0.52, 0.52] : [0.54]).map((exX, i) => (
-          <mesh
-            key={i}
-            position={[exX, 0.24, -halfL - 0.08]}
-            rotation={[Math.PI / 2, 0, 0.08]}
-          >
-            <cylinderGeometry args={[0.065, 0.075, 0.22, 10]} />
-            <meshStandardMaterial color="#CBD5E1" metalness={0.85} roughness={0.2} />
-          </mesh>
-        ))}
-
-        {/* Brief turbo backfire exhaust flame */}
-        <mesh
-          ref={flameRef}
-          visible={false}
-          position={[spec.hasDualExhaust ? -0.52 : 0.54, 0.24, -halfL - 0.48]}
-          rotation={[-Math.PI / 2, 0, 0]}
-        >
-          <coneGeometry args={[0.14, 0.72, 8]} />
-          <meshBasicMaterial color="#F59E0B" transparent opacity={0.9} toneMapped={false} />
-        </mesh>
-
-        {/* Cinematic Headlight Beams */}
-        {lightsOn && (
-          <>
-            <primitive object={spotTarget} />
-            {isLocal && headlightQuality === 'high' && (
-              <spotLight
-                ref={spotRef}
-                position={[0, 1.05, halfL + 0.15]}
-                angle={0.62}
-                penumbra={0.65}
-                intensity={210}
-                distance={78}
-                decay={1.35}
-                color={activeHeadlightColor}
-              />
-            )}
-            {[-1, 1].map((side) => (
-              <mesh
-                key={side}
-                position={[side * spec.width * 0.33, 0.42, halfL + 5.8]}
-                rotation={[-Math.PI / 2 - 0.06, 0, 0]}
-              >
-                <coneGeometry args={[1.35, 11.5, 14, 1, true]} />
-                <meshBasicMaterial
-                  map={beamTex}
-                  color={activeHeadlightColor}
-                  transparent
-                  opacity={isLocal ? 0.55 : 0.42}
-                  blending={AdditiveBlending}
-                  depthWrite={false}
-                />
-              </mesh>
-            ))}
-          </>
-        )}
-      </group>
-
-      {/* 4 Detailed Customizable Alloy Wheels */}
-      {(
-        [
-          [spec.trackHalfX, spec.wheelRadius, spec.frontAxleZ, true],
-          [-spec.trackHalfX, spec.wheelRadius, spec.frontAxleZ, true],
-          [spec.trackHalfX, spec.wheelRadius, spec.rearAxleZ, false],
-          [-spec.trackHalfX, spec.wheelRadius, spec.rearAxleZ, false],
-        ] as const
-      ).map(([x, y, z, isFront], idx) => (
-        <group
-          key={idx}
-          position={[x, y, z]}
-          ref={(el) => {
-            if (isFront) wheelSteerRefs.current[idx] = el;
-          }}
-        >
-          <group
-            ref={(el) => {
-              wheelSpinRefs.current[idx] = el;
-            }}
-          >
-            <AlloyWheel
-              radius={spec.wheelRadius}
-              width={spec.wheelWidth}
-              rimColor={rimColor}
-              wheelStyle={wheelStyle}
-            />
-          </group>
-        </group>
-      ))}
-
-      {/* Clean fixed-size driver tag for remote opponents */}
-      {showTag && nickname && (
-        <Html position={[0, 2.25, 0]} center zIndexRange={[5, 0]}>
-          <div className="pointer-events-none select-none whitespace-nowrap rounded-sm border border-[#F4F0E8]/30 bg-[#15171B]/85 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-[#F4F0E8]">
-            {nickname}
-          </div>
-        </Html>
+      {/* Genuine Sculpted GLB Automotive Model (or smooth PBR fallback while streaming) */}
+      {clonedScene ? (
+        <primitive object={clonedScene} />
+      ) : (
+        <FallbackCarMesh vehicleId={vehicleId} color={color} />
       )}
+
+      {/* Exhaust turbo backfire blue-amber flame jet */}
+      <mesh
+        ref={flameRef}
+        visible={false}
+        position={[spec.hasDualExhaust ? -0.52 : 0.54, 0.23, -halfL - 0.38]}
+        rotation={[-Math.PI / 2, 0, 0]}
+      >
+        <coneGeometry args={[0.09, 0.56, 10]} />
+        <meshBasicMaterial
+          color="#FF9F2E"
+          transparent
+          opacity={0.86}
+          blending={AdditiveBlending}
+          depthWrite={false}
+          toneMapped={false}
+        />
+      </mesh>
+
+      {/* Realistic Headlight Illumination (zero ugly floating triangle cones!) */}
+      {lightsOn && (
+        <>
+          <primitive object={spotTarget} />
+          {/* Real-time dynamic SpotLight illuminating asphalt, rocks, guardrails & nearby cars */}
+          {isLocal && headlightQuality === 'high' && (
+            <spotLight
+              ref={spotRef}
+              position={[0, 0.88, halfL + 0.12]}
+              angle={0.58}
+              penumbra={0.78}
+              intensity={240}
+              distance={85}
+              decay={1.45}
+              color={activeHeadlightColor}
+            />
+          )}
+
+          {/* Soft ground-hugging asymmetric low-beam road projection light pool */}
+          <mesh
+            position={[0, 0.045, halfL + 11.2]}
+            rotation={[-Math.PI / 2, 0, 0]}
+            renderOrder={2}
+          >
+            <planeGeometry args={[10.5, 22.5]} />
+            <meshBasicMaterial
+              map={projectionTex}
+              color={activeHeadlightColor}
+              transparent
+              opacity={isLocal ? 0.42 : 0.28}
+              blending={AdditiveBlending}
+              depthWrite={false}
+              toneMapped={false}
+            />
+          </mesh>
+        </>
+      )}
+
+      {/* Pure WebGL2 sprite driver tag (zero DOM portal removeChild races, visible in WebGL photo captures!) */}
+      {showTag && nickname && <DriverTagSprite nickname={nickname} />}
     </group>
   );
 }

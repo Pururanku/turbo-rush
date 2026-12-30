@@ -68,6 +68,20 @@ test.describe('Single-Port Production Hosting (Codespaces / LAN Verification)', 
     expect(health.serveClient).toBe(true);
     expect(health.clientBuilt).toBe(true);
 
+    // Verify sculpted GLB vehicle models, PBR textures, and manifest serve cleanly from single port
+    const glbRes = await fetch(`${PROD_URL}/assets/models/vehicles/hachiro.glb`);
+    expect(glbRes.status).toBe(200);
+    expect((await glbRes.arrayBuffer()).byteLength).toBeGreaterThan(200_000);
+
+    const texRes = await fetch(`${PROD_URL}/assets/textures/asphalt_albedo.png`);
+    expect(texRes.status).toBe(200);
+
+    const manifestRes = await fetch(`${PROD_URL}/assets/manifest.json`);
+    expect(manifestRes.status).toBe(200);
+    const manifest = (await manifestRes.json()) as { vehicles: unknown[]; textures: unknown[] };
+    expect(manifest.vehicles.length).toBe(7);
+    expect(manifest.textures.length).toBeGreaterThanOrEqual(25);
+
     const ctxA = await browser.newContext();
     const ctxB = await browser.newContext();
     const pageA = await ctxA.newPage();

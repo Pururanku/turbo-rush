@@ -1,10 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  isTimeOfDay,
   isTrackId,
   isWeatherType,
+  type TimeOfDay,
   type TrackId,
   type WeatherType,
 } from '@turbo-rush/shared';
+import {
+  preloadVehicleAssets,
+  type VehicleLoadProgress,
+} from '../game/assets/vehicleAssets';
 import { Button } from '../components/Button';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { PhotoModeOverlay } from '../components/PhotoModeOverlay';
@@ -73,8 +79,10 @@ declare global {
       remotes: { id: string; x: number; y: number; z: number }[];
       results: unknown;
       cameraSamples?: { dt: number; speed: number; dist: number; fov: number; camY: number }[];
+      perf?: { fps: number; drawCalls: number; triangles: number };
       openPhotoMode?: () => void;
       setCamera?: (mode: CameraMode) => void;
+      setPreset?: (preset: 'low' | 'medium' | 'high' | 'ultra') => void;
       saveReplayNow?: () => void;
     };
   }
@@ -128,16 +136,25 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   }, []);
 
   const queryWeatherRaw = queryParams?.get('weather') ?? null;
+  const queryTimeRaw = queryParams?.get('timeOfDay') ?? null;
   const effectiveWeather: WeatherType =
     raceMode === 'multiplayer'
       ? activeWeather
       : isWeatherType(queryWeatherRaw)
         ? queryWeatherRaw
         : soloWeather;
-  const timeOfDay = raceMode === 'multiplayer' ? activeTimeOfDay : soloTimeOfDay;
+  const timeOfDay: TimeOfDay =
+    raceMode === 'multiplayer'
+      ? activeTimeOfDay
+      : isTimeOfDay(queryTimeRaw)
+        ? queryTimeRaw
+        : soloTimeOfDay;
   const handlingMode = raceMode === 'multiplayer' ? activeHandlingMode : soloHandlingMode;
 
   const [perf, setPerf] = useState({ fps: 0, drawCalls: 0, triangles: 0 });
+  const perfRef = useRef(perf);
+  perfRef.current = perf;
+  const [assetProgress, setAssetProgress] = useState<VehicleLoadProgress | null>(null);
   const [photoConfig, setPhotoConfig] = useState<PhotoModeConfig>(DEFAULT_PHOTO_MODE_CONFIG);
   const [quickChatOpen, setQuickChatOpen] = useState(false);
   const [spectatorTargetId, setSpectatorTargetId] = useState<string | null>(null);
@@ -323,6 +340,19 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
     if (queryCam && ['chase', 'cockpit', 'hood', 'cinematic'].includes(queryCam)) {
       useSettingsStore.getState().setCameraMode(queryCam);
     }
+    const queryPreset = queryParams?.get('preset');
+    if (queryPreset && ['low', 'medium', 'high', 'ultra'].includes(queryPreset)) {
+      useSettingsStore
+        .getState()
+        .applyPreset(queryPreset as 'low' | 'medium' | 'high' | 'ultra');
+    }
+
+    // Preload sculpted vehicle GLB models cleanly with live progress tracking
+    const vehicleIds = controller.getRenderCars().map((c) => c.vehicleId);
+    let mounted = true;
+    void preloadVehicleAssets(vehicleIds, false, (progress) => {
+      if (mounted) setAssetProgress(progress.ratio < 1 ? progress : null);
+    });
 
     controllerRef.current = controller;
     resetHud();
@@ -396,8 +426,10 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
             .map((c) => ({ id: c.id, x: c.state.x, y: c.state.y, z: c.state.z })),
           results: controller.getResults(),
           cameraSamples: prevSamples,
+          perf: perfRef.current,
           openPhotoMode: () => togglePhotoMode(),
           setCamera: (mode) => useSettingsStore.getState().setCameraMode(mode),
+          setPreset: (preset) => useSettingsStore.getState().applyPreset(preset),
           saveReplayNow: () => {
             const rep = controller.getReplay?.();
             if (rep && rep.frames.length > 0) setLastReplay(rep);
@@ -407,6 +439,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
     }, 100);
 
     return () => {
+      mounted = false;
       window.clearInterval(hudInterval);
       input.detach();
       const rep = controller.getReplay?.();
@@ -574,6 +607,26 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
           onChange={setPhotoConfig}
           onExit={exitPhotoMode}
         />
+      )}
+
+      {assetProgress && assetProgress.ratio < 1 && (
+        <div
+          data-testid="asset-loading-banner"
+          className="pointer-events-none fixed bottom-6 left-1/2 z-40 flex -translate-x-1/2 items-center gap-3 rounded-sm border border-[#E9AA54]/50 bg-[#15171B]/95 px-4 py-2 text-xs text-[#F4F0E8] shadow-lg"
+        >
+          <span className="font-display uppercase tracking-wider text-[#E9AA54]">
+            Loading 3D Vehicles
+          </span>
+          <div className="h-1.5 w-28 overflow-hidden rounded-full bg-[#F4F0E8]/15">
+            <div
+              className="h-full bg-[#E9AA54] transition-all"
+              style={{ width: `${Math.round(assetProgress.ratio * 100)}%` }}
+            />
+          </div>
+          <span className="font-mono text-[11px]">
+            {assetProgress.loaded}/{assetProgress.total}
+          </span>
+        </div>
       )}
 
       {!photoConfig.active && !paused && <Countdown />}

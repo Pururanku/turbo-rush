@@ -184,7 +184,7 @@ export function PhotoModeOverlay({
               <div className="text-[10px] uppercase tracking-wider text-[#E9AA54]">
                 Solo Lighting Override
               </div>
-              <div className="grid grid-cols-3 gap-1">
+              <div className="grid grid-cols-4 gap-1">
                 {TIME_OF_DAY_OPTIONS.map((tod: TimeOfDay) => (
                   <button
                     key={tod}

@@ -1,18 +1,19 @@
 import { useMemo } from 'react';
-import { BufferAttribute, BufferGeometry, DoubleSide } from 'three';
+import { BufferAttribute, BufferGeometry, DoubleSide, Vector2 } from 'three';
 import type { BuiltTrack } from '@turbo-rush/shared';
-import { getToonGradient3 } from '../rendering/toonMaterials';
+import { getCliffPbrSet } from '../assets/pbrTextures';
 
 /**
- * Renders visible recessed concrete roadside drainage gutter channels ONLY in the
- * track's authoritative `gutterZones` (selected inner hairpin apexes), plus amber/black
- * entry/exit curb markers so players can intentionally spot & execute gutter cornering.
+ * Renders PBR textured concrete recessed roadside drainage gutter channels in the
+ * track's authoritative `gutterZones` (selected inner hairpin apexes), plus reflective
+ * steel/amber entry & exit curb delineators.
  */
 export function GutterChannels({ track }: { track: BuiltTrack }) {
-  const gradient3 = useMemo(() => getToonGradient3(), []);
+  const concretePbr = useMemo(() => getCliffPbrSet(4), []);
 
   const { channelGeo, markerPosts } = useMemo(() => {
     const positions: number[] = [];
+    const uvs: number[] = [];
     const indices: number[] = [];
     const posts: { x: number; y: number; z: number; yaw: number; isEntry: boolean }[] = [];
 
@@ -26,6 +27,7 @@ export function GutterChannels({ track }: { track: BuiltTrack }) {
 
       for (let i = start; i <= end; i++) {
         const smp = track.samples[i];
+        const v = (i - start) * 0.35;
         const yIn = smp.y - Math.sin(smp.banking) * innerLat + 0.03;
         const yMid = smp.y - Math.sin(smp.banking) * midLat - 0.14;
         const yOut = smp.y - Math.sin(smp.banking) * outerLat + 0.03;
@@ -41,6 +43,7 @@ export function GutterChannels({ track }: { track: BuiltTrack }) {
           yOut,
           smp.z + smp.nz * outerLat,
         );
+        uvs.push(0.05, v, 0.14, v, 0.24, v);
 
         if (i < end) {
           const r0 = vBase + (i - start) * 3;
@@ -51,7 +54,6 @@ export function GutterChannels({ track }: { track: BuiltTrack }) {
       }
       vBase += (end - start + 1) * 3;
 
-      // Recognizable entry & exit gutter curb markers beside the channel
       const sEntry = track.samples[start];
       const sExit = track.samples[end];
       const markerLat = gz.side * (track.halfWidth + 0.2);
@@ -73,6 +75,7 @@ export function GutterChannels({ track }: { track: BuiltTrack }) {
 
     const geo = new BufferGeometry();
     geo.setAttribute('position', new BufferAttribute(new Float32Array(positions), 3));
+    geo.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
     geo.setIndex(indices);
     geo.computeVertexNormals();
     return { channelGeo: geo, markerPosts: posts };
@@ -82,17 +85,34 @@ export function GutterChannels({ track }: { track: BuiltTrack }) {
 
   return (
     <group>
-      {/* Concrete recessed U-channel gutters */}
+      {/* PBR Concrete recessed U-channel gutters */}
       <mesh geometry={channelGeo} receiveShadow>
-        <meshToonMaterial color="#575D68" gradientMap={gradient3} side={DoubleSide} />
+        <meshStandardMaterial
+          map={concretePbr.map}
+          normalMap={concretePbr.normalMap}
+          normalScale={new Vector2(0.85, 0.85)}
+          color="#7A808B"
+          roughness={0.86}
+          metalness={0.05}
+          side={DoubleSide}
+        />
       </mesh>
 
-      {/* High-visibility entry (amber) & exit (ivory) gutter marker bollards */}
+      {/* Reflective entry (amber) & exit (ivory) gutter marker bollards */}
       {markerPosts.map((p, idx) => (
         <group key={idx} position={[p.x, p.y + 0.45, p.z]} rotation={[0, p.yaw, 0]}>
           <mesh>
-            <cylinderGeometry args={[0.08, 0.08, 0.9, 6]} />
-            <meshBasicMaterial color={p.isEntry ? '#E9AA54' : '#F4F0E8'} toneMapped={false} />
+            <cylinderGeometry args={[0.075, 0.085, 0.9, 10]} />
+            <meshStandardMaterial color="#30353E" roughness={0.6} metalness={0.35} />
+          </mesh>
+          <mesh position={[0, 0.25, 0]}>
+            <cylinderGeometry args={[0.082, 0.082, 0.22, 10]} />
+            <meshStandardMaterial
+              color={p.isEntry ? '#E9AA54' : '#F4F0E8'}
+              emissive={p.isEntry ? '#E9AA54' : '#F4F0E8'}
+              emissiveIntensity={1.6}
+              toneMapped={false}
+            />
           </mesh>
         </group>
       ))}

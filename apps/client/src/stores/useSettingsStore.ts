@@ -2,12 +2,19 @@ import { create } from 'zustand';
 import type { HandlingMode, TimeOfDay, WeatherType } from '@turbo-rush/shared';
 
 export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra';
+export type RenderStyle = 'semi-realistic' | 'classic-anime';
 export type CameraMode = 'chase' | 'cockpit' | 'hood' | 'cinematic';
 
 export interface GraphicsOptions {
   graphicsPreset: GraphicsPreset;
+  renderStyle: RenderStyle;
   toonOutlines: boolean;
   shadowsEnabled: boolean;
+  shadowMapSize: 512 | 1024 | 2048;
+  reflectionQuality: 'low' | 'medium' | 'high';
+  aoEnabled: boolean;
+  dofEnabled: boolean;
+  motionBlurEnabled: boolean;
   fogEnabled: boolean;
   headlightQuality: 'low' | 'high';
   particlesEnabled: boolean;
@@ -40,18 +47,29 @@ interface PersistedSettings extends GraphicsOptions {
   showPhysicsDebug: boolean;
 }
 
-const SETTINGS_KEY = 'turbo-rush-touge-settings';
+const SETTINGS_KEY = 'turbo-rush-touge-settings-v2';
 
 export const PRESET_CONFIGS: Record<
   GraphicsPreset,
   Omit<
     GraphicsOptions,
-    'graphicsPreset' | 'chaseDistance' | 'chaseHeight' | 'chaseStiffness' | 'chaseDamping' | 'cameraShakeEnabled'
+    | 'graphicsPreset'
+    | 'renderStyle'
+    | 'chaseDistance'
+    | 'chaseHeight'
+    | 'chaseStiffness'
+    | 'chaseDamping'
+    | 'cameraShakeEnabled'
   >
 > = {
   low: {
     toonOutlines: false,
     shadowsEnabled: false,
+    shadowMapSize: 512,
+    reflectionQuality: 'low',
+    aoEnabled: false,
+    dofEnabled: false,
+    motionBlurEnabled: false,
     fogEnabled: true,
     headlightQuality: 'low',
     particlesEnabled: false,
@@ -61,35 +79,50 @@ export const PRESET_CONFIGS: Record<
     vegetationDensity: 0.5,
   },
   medium: {
-    toonOutlines: true,
-    shadowsEnabled: false,
+    toonOutlines: false,
+    shadowsEnabled: true,
+    shadowMapSize: 512,
+    reflectionQuality: 'medium',
+    aoEnabled: false,
+    dofEnabled: false,
+    motionBlurEnabled: false,
     fogEnabled: true,
     headlightQuality: 'high',
     particlesEnabled: true,
     postProcessingEnabled: true,
-    speedLinesEnabled: true,
+    speedLinesEnabled: false,
     mirrorsEnabled: true,
     vegetationDensity: 0.85,
   },
   high: {
-    toonOutlines: true,
+    toonOutlines: false,
     shadowsEnabled: true,
+    shadowMapSize: 1024,
+    reflectionQuality: 'medium',
+    aoEnabled: true,
+    dofEnabled: true,
+    motionBlurEnabled: false,
     fogEnabled: true,
     headlightQuality: 'high',
     particlesEnabled: true,
     postProcessingEnabled: true,
-    speedLinesEnabled: true,
+    speedLinesEnabled: false,
     mirrorsEnabled: true,
     vegetationDensity: 1.0,
   },
   ultra: {
-    toonOutlines: true,
+    toonOutlines: false,
     shadowsEnabled: true,
+    shadowMapSize: 2048,
+    reflectionQuality: 'high',
+    aoEnabled: true,
+    dofEnabled: true,
+    motionBlurEnabled: true,
     fogEnabled: true,
     headlightQuality: 'high',
     particlesEnabled: true,
     postProcessingEnabled: true,
-    speedLinesEnabled: true,
+    speedLinesEnabled: false,
     mirrorsEnabled: true,
     vegetationDensity: 1.25,
   },
@@ -97,6 +130,7 @@ export const PRESET_CONFIGS: Record<
 
 const DEFAULT_SETTINGS: PersistedSettings = {
   graphicsPreset: 'high',
+  renderStyle: 'semi-realistic',
   ...PRESET_CONFIGS.high,
   chaseDistance: 1.0,
   chaseHeight: 1.0,
@@ -147,6 +181,7 @@ function saveSettings(s: PersistedSettings): void {
 interface SettingsStore extends PersistedSettings {
   cameraMode: CameraMode;
   applyPreset: (preset: GraphicsPreset) => void;
+  setRenderStyle: (style: RenderStyle) => void;
   updateSettings: (partial: Partial<PersistedSettings>) => void;
   setCameraMode: (mode: CameraMode) => void;
   cycleCameraMode: () => void;
@@ -160,8 +195,14 @@ const CAMERA_ORDER: CameraMode[] = ['chase', 'cockpit', 'hood', 'cinematic'];
 function extractPersisted(s: SettingsStore): PersistedSettings {
   return {
     graphicsPreset: s.graphicsPreset,
+    renderStyle: s.renderStyle,
     toonOutlines: s.toonOutlines,
     shadowsEnabled: s.shadowsEnabled,
+    shadowMapSize: s.shadowMapSize,
+    reflectionQuality: s.reflectionQuality,
+    aoEnabled: s.aoEnabled,
+    dofEnabled: s.dofEnabled,
+    motionBlurEnabled: s.motionBlurEnabled,
     fogEnabled: s.fogEnabled,
     headlightQuality: s.headlightQuality,
     particlesEnabled: s.particlesEnabled,
@@ -197,7 +238,22 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
   cameraMode: 'chase',
 
   applyPreset: (preset) => {
-    set({ graphicsPreset: preset, ...PRESET_CONFIGS[preset] });
+    const isAnime = get().renderStyle === 'classic-anime';
+    set({
+      graphicsPreset: preset,
+      ...PRESET_CONFIGS[preset],
+      toonOutlines: isAnime && preset !== 'low',
+      speedLinesEnabled: isAnime && preset !== 'low',
+    });
+    saveSettings(extractPersisted(get()));
+  },
+  setRenderStyle: (renderStyle) => {
+    const preset = get().graphicsPreset;
+    set({
+      renderStyle,
+      toonOutlines: renderStyle === 'classic-anime' && preset !== 'low',
+      speedLinesEnabled: renderStyle === 'classic-anime' && preset !== 'low',
+    });
     saveSettings(extractPersisted(get()));
   },
   updateSettings: (partial) => {

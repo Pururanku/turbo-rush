@@ -448,7 +448,7 @@ export function Lobby() {
           {/* Time of Day */}
           <div className="space-y-1">
             <label className="text-xs text-[#F4F0E8]/65">Time of Day</label>
-            <div className="grid grid-cols-3 gap-1.5">
+            <div className="grid grid-cols-4 gap-1.5">
               {TIME_OF_DAY_OPTIONS.map((tod: TimeOfDay) => (
                 <button
                   key={tod}

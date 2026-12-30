@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Canvas } from '@react-three/fiber';
 import { OrbitControls } from '@react-three/drei';
-import { CanvasTexture, SRGBColorSpace } from 'three';
+import { CanvasTexture, SRGBColorSpace, Vector2 } from 'three';
 import {
   HEADLIGHT_TINTS,
   SPOILER_STYLES,
@@ -18,7 +18,9 @@ import { Button } from '../components/Button';
 import { ColorSwatches } from '../components/ColorSwatches';
 import { Panel } from '../components/Panel';
 import { StatBar } from '../components/StatBar';
-import { getToonGradient3 } from '../game/rendering/toonMaterials';
+import { getGuardrailPbrSet, getWorkshopFloorPbrSet } from '../game/assets/pbrTextures';
+import { Effects } from '../game/rendering/Effects';
+import { SceneEnvironment } from '../game/rendering/SceneEnvironment';
 import { CarVisual } from '../game/vehicles/CarModel';
 import { useAppStore } from '../stores/useAppStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
@@ -67,7 +69,7 @@ const SHOWCASE_NEW_CARS: {
     wheelStyle: 'deep-dish',
     spoilerStyle: 'gt-wing',
     headlightTint: 'warm',
-    pos: [-3.9, 0, -1.1],
+    pos: [-3.95, 0, -0.9],
     rotY: 0.34,
   },
   {
@@ -77,7 +79,7 @@ const SHOWCASE_NEW_CARS: {
     wheelStyle: 'rally-gold',
     spoilerStyle: 'stock',
     headlightTint: 'amber-fog',
-    pos: [-1.3, 0, -1.6],
+    pos: [-1.32, 0, -1.45],
     rotY: 0.12,
   },
   {
@@ -87,7 +89,7 @@ const SHOWCASE_NEW_CARS: {
     wheelStyle: 'mesh',
     spoilerStyle: 'gt-wing',
     headlightTint: 'xenon',
-    pos: [1.3, 0, -1.6],
+    pos: [1.32, 0, -1.45],
     rotY: -0.12,
   },
   {
@@ -97,41 +99,10 @@ const SHOWCASE_NEW_CARS: {
     wheelStyle: '5-spoke',
     spoilerStyle: 'ducktail',
     headlightTint: 'warm',
-    pos: [3.9, 0, -1.1],
+    pos: [3.95, 0, -0.9],
     rotY: -0.34,
   },
 ];
-
-function makeWorkshopFloorTex(): CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#363A42';
-  ctx.fillRect(0, 0, 512, 512);
-  ctx.strokeStyle = '#25282E';
-  ctx.lineWidth = 4;
-  for (let i = 0; i <= 512; i += 128) {
-    ctx.beginPath();
-    ctx.moveTo(i, 0);
-    ctx.lineTo(i, 512);
-    ctx.moveTo(0, i);
-    ctx.lineTo(512, i);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = '#E9AA54';
-  ctx.lineWidth = 10;
-  ctx.strokeRect(40, 48, 432, 416);
-  const oil = ctx.createRadialGradient(256, 230, 8, 256, 230, 72);
-  oil.addColorStop(0, 'rgba(18, 20, 24, 0.55)');
-  oil.addColorStop(1, 'rgba(18, 20, 24, 0)');
-  ctx.fillStyle = oil;
-  ctx.fillRect(160, 150, 192, 160);
-
-  const tex = new CanvasTexture(canvas);
-  tex.colorSpace = SRGBColorSpace;
-  return tex;
-}
 
 function makePosterTex(title: string, subtitle: string, bg: string): CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -141,25 +112,35 @@ function makePosterTex(title: string, subtitle: string, bg: string): CanvasTextu
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, 256, 384);
   ctx.fillStyle = '#D92C32';
-  ctx.fillRect(0, 0, 256, 48);
+  ctx.fillRect(0, 0, 256, 52);
   ctx.fillStyle = '#F4F0E8';
   ctx.font = 'italic bold 26px sans-serif';
-  ctx.fillText(title, 20, 120);
+  ctx.fillText(title, 20, 122);
   ctx.fillStyle = '#E9AA54';
-  ctx.font = 'bold 18px sans-serif';
-  ctx.fillText(subtitle, 20, 160);
+  ctx.font = 'bold 17px sans-serif';
+  ctx.fillText(subtitle, 20, 158);
   ctx.strokeStyle = '#F4F0E8';
   ctx.lineWidth = 6;
   ctx.beginPath();
   ctx.moveTo(30, 320);
-  ctx.quadraticCurveTo(130, 210, 220, 260);
-  ctx.quadraticCurveTo(100, 290, 210, 340);
+  ctx.quadraticCurveTo(130, 205, 220, 255);
+  ctx.quadraticCurveTo(100, 290, 210, 344);
   ctx.stroke();
+  ctx.strokeStyle = '#E9AA54';
+  ctx.lineWidth = 3;
+  ctx.strokeRect(10, 10, 236, 364);
   const tex = new CanvasTexture(canvas);
   tex.colorSpace = SRGBColorSpace;
   return tex;
 }
 
+/**
+ * Semi-realistic Japanese Tuner Workshop Garage:
+ * - HDR studio softbox PMREM reflections sweeping across clearcoat paint & alloy rims
+ * - Sealed epoxy-concrete PBR floor with normal/roughness sheen & painted safety bay
+ * - Two-post hydraulic vehicle lift, detailed drawer rolling tool chest, multi-tier tire rack,
+ *   corrugated rolling steel shutter doors, workbench, framed posters & overhead shop lights
+ */
 function TunerWorkshop({
   vehicleId,
   color,
@@ -167,7 +148,6 @@ function TunerWorkshop({
   wheelStyle,
   spoilerStyle,
   headlightTint,
-  outlines,
   showcaseMode,
 }: {
   vehicleId: VehicleId;
@@ -176,85 +156,217 @@ function TunerWorkshop({
   wheelStyle: WheelStyle;
   spoilerStyle: SpoilerStyle;
   headlightTint: HeadlightTint;
-  outlines: boolean;
   showcaseMode: boolean;
 }) {
-  const floorTex = useMemo(() => makeWorkshopFloorTex(), []);
+  const floorPbr = useMemo(() => getWorkshopFloorPbrSet(), []);
+  const shutterPbr = useMemo(() => getGuardrailPbrSet(), []);
   const poster1 = useMemo(() => makePosterTex('KUROYAMA', 'MIDNIGHT PASS', '#17243B'), []);
   const poster2 = useMemo(() => makePosterTex('TURBO RUSH', '7-CAR TOUGE', '#263E34'), []);
-  const gradient3 = useMemo(() => getToonGradient3(), []);
+  const renderStyle = useSettingsStore((s) => s.renderStyle);
 
   return (
     <>
-      <color attach="background" args={['#1A1D22']} />
-      <hemisphereLight args={['#F4F0E8', '#252932', 1.15]} />
-      <directionalLight position={[5, 9, 6]} intensity={1.4} color="#FFF8EB" castShadow />
-      <pointLight position={[0, 4.8, 1]} intensity={42} distance={24} color="#F7FAFC" />
-      <pointLight position={[-5.5, 3.2, -3.5]} intensity={16} distance={18} color="#E9AA54" />
-      <pointLight position={[5.5, 3.2, -3.5]} intensity={16} distance={18} color="#93C5FD" />
+      <color attach="background" args={['#14181F']} />
+      <fog attach="fog" args={['#14181F', 16, 34]} />
 
-      {/* Concrete workshop floor */}
+      {/* Studio Softbox HDR PMREM Environment for crisp metallic automotive paint reflections */}
+      <SceneEnvironment mode="workshop" />
+
+      <hemisphereLight args={['#E6EEF8', '#222630', 0.72]} />
+      <directionalLight
+        position={[5.5, 9.5, 6.5]}
+        intensity={1.65}
+        color="#FFF7E8"
+        castShadow
+        shadow-mapSize-width={1024}
+        shadow-mapSize-height={1024}
+        shadow-camera-near={1}
+        shadow-camera-far={28}
+        shadow-camera-left={-9}
+        shadow-camera-right={9}
+        shadow-camera-top={9}
+        shadow-camera-bottom={-9}
+        shadow-bias={-0.0004}
+        shadow-normalBias={0.03}
+      />
+      <pointLight position={[0, 4.9, 1.4]} intensity={42} distance={22} decay={1.6} color="#F7FAFF" />
+      <pointLight position={[-5.8, 3.3, -3.2]} intensity={20} distance={18} decay={1.7} color="#F5B864" />
+      <pointLight position={[5.8, 3.3, -3.2]} intensity={18} distance={18} decay={1.7} color="#9AC5FA" />
+
+      {/* Sealed Epoxy Concrete Workshop Floor with PBR Normal & Specular Roughness */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
-        <planeGeometry args={[20, 16]} />
-        <meshStandardMaterial map={floorTex} roughness={0.82} />
+        <planeGeometry args={[22, 18]} />
+        <meshStandardMaterial
+          map={floorPbr.map}
+          normalMap={floorPbr.normalMap}
+          normalScale={new Vector2(0.45, 0.45)}
+          roughnessMap={floorPbr.roughnessMap}
+          roughness={0.62}
+          metalness={0.14}
+          envMapIntensity={1.1}
+        />
       </mesh>
 
-      {/* Back workshop wall & garage doors */}
-      <mesh position={[0, 2.9, -6.2]}>
-        <boxGeometry args={[20, 5.8, 0.25]} />
-        <meshToonMaterial color="#2C3038" gradientMap={gradient3} />
+      {/* Back Workshop Concrete Wall, Wainscoting & Corrugated Steel Shutter Doors */}
+      <mesh position={[0, 3.0, -6.5]} receiveShadow>
+        <boxGeometry args={[22, 6.0, 0.3]} />
+        <meshStandardMaterial color="#2A2F38" roughness={0.86} metalness={0.08} />
       </mesh>
-      {[-3.2, 3.2].map((dx) => (
-        <mesh key={dx} position={[dx, 2.1, -6.02]}>
-          <boxGeometry args={[5.4, 4.2, 0.14]} />
-          <meshToonMaterial color="#494F5A" gradientMap={gradient3} />
-        </mesh>
+      <mesh position={[0, 0.6, -6.32]}>
+        <boxGeometry args={[22, 1.2, 0.08]} />
+        <meshStandardMaterial color="#1E2229" roughness={0.78} metalness={0.12} />
+      </mesh>
+      {[-3.4, 3.4].map((dx) => (
+        <group key={dx} position={[dx, 2.2, -6.28]}>
+          {/* Corrugated steel roll-up bay door */}
+          <mesh receiveShadow>
+            <boxGeometry args={[5.4, 4.4, 0.14]} />
+            <meshStandardMaterial
+              map={shutterPbr.map}
+              normalMap={shutterPbr.normalMap}
+              roughnessMap={shutterPbr.roughnessMap}
+              color="#636B78"
+              metalness={0.65}
+              roughness={0.48}
+            />
+          </mesh>
+          {/* Steel door frame tracks */}
+          {[-2.74, 2.74].map((tx) => (
+            <mesh key={tx} position={[tx, 0, 0.08]}>
+              <boxGeometry args={[0.14, 4.5, 0.14]} />
+              <meshStandardMaterial color="#252932" metalness={0.7} roughness={0.4} />
+            </mesh>
+          ))}
+        </group>
       ))}
 
-      {/* Left wall with motorsport posters */}
-      <mesh position={[-8.2, 2.9, 0]}>
-        <boxGeometry args={[0.25, 5.8, 16]} />
-        <meshToonMaterial color="#282C34" gradientMap={gradient3} />
+      {/* Left Wall with Framed Motorsport Posters */}
+      <mesh position={[-8.6, 3.0, 0]} receiveShadow>
+        <boxGeometry args={[0.3, 6.0, 18]} />
+        <meshStandardMaterial color="#262B33" roughness={0.88} metalness={0.06} />
       </mesh>
-      <mesh position={[-8.05, 2.7, -2.0]} rotation={[0, Math.PI / 2, 0]}>
-        <planeGeometry args={[1.35, 2.0]} />
-        <meshBasicMaterial map={poster1} />
-      </mesh>
-      <mesh position={[-8.05, 2.7, 0.4]} rotation={[0, Math.PI / 2, 0]}>
-        <planeGeometry args={[1.35, 2.0]} />
-        <meshBasicMaterial map={poster2} />
-      </mesh>
-
-      {/* Overhead fluorescent tubes */}
-      {[-2.0, 2.0].map((z) => (
-        <group key={z} position={[0, 5.1, z]}>
-          <mesh>
-            <boxGeometry args={[9.2, 0.12, 0.32]} />
-            <meshToonMaterial color="#2B2F37" gradientMap={gradient3} />
+      {[
+        { z: -2.2, tex: poster1 },
+        { z: 0.3, tex: poster2 },
+      ].map((p, idx) => (
+        <group key={idx} position={[-8.4, 2.8, p.z]} rotation={[0, Math.PI / 2, 0]}>
+          <mesh position={[0, 0, -0.02]}>
+            <boxGeometry args={[1.48, 2.14, 0.04]} />
+            <meshStandardMaterial color="#14161B" roughness={0.4} metalness={0.5} />
           </mesh>
-          <mesh position={[0, -0.07, 0]}>
-            <boxGeometry args={[8.8, 0.05, 0.14]} />
-            <meshBasicMaterial color="#FFFDF7" toneMapped={false} />
+          <mesh>
+            <planeGeometry args={[1.36, 2.02]} />
+            <meshStandardMaterial map={p.tex} roughness={0.35} />
           </mesh>
         </group>
       ))}
 
-      {/* Crimson steel mechanic's tool cabinet */}
-      <group position={[-6.8, 0, -4.4]}>
-        <mesh position={[0, 0.72, 0]}>
-          <boxGeometry args={[1.35, 1.44, 0.75]} />
-          <meshToonMaterial color="#D92C32" gradientMap={gradient3} />
-        </mesh>
-      </group>
-
-      {/* Stacked semi-slick tires */}
-      {[0.18, 0.54, 0.9].map((ty, i) => (
-        <mesh key={i} position={[6.8, ty, -4.2]}>
-          <cylinderGeometry args={[0.42, 0.42, 0.32, 16]} />
-          <meshToonMaterial color="#1A1C21" gradientMap={gradient3} />
-        </mesh>
+      {/* Overhead Suspended Fluorescent Shop Light Banks */}
+      {[-2.2, 1.8].map((z) => (
+        <group key={z} position={[0, 5.2, z]}>
+          <mesh>
+            <boxGeometry args={[9.6, 0.14, 0.42]} />
+            <meshStandardMaterial color="#2D323C" metalness={0.75} roughness={0.38} />
+          </mesh>
+          <mesh position={[0, -0.08, 0]}>
+            <boxGeometry args={[9.1, 0.05, 0.2]} />
+            <meshStandardMaterial
+              color="#FFFFFF"
+              emissive="#F6FAFF"
+              emissiveIntensity={2.8}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
       ))}
 
+      {/* Two-Post Hydraulic Automotive Lift (behind car bay, framing single car nicely!) */}
+      {!showcaseMode && (
+        <group position={[0, 0, -0.6]}>
+          {[-2.65, 2.65].map((lx) => (
+            <group key={lx} position={[lx, 0, 0]}>
+              {/* Steel lift column */}
+              <mesh position={[0, 1.95, 0]} castShadow>
+                <boxGeometry args={[0.26, 3.9, 0.34]} />
+                <meshStandardMaterial color="#B8252A" metalness={0.45} roughness={0.36} />
+              </mesh>
+              {/* Bolted steel floor anchor plate */}
+              <mesh position={[0, 0.04, 0]}>
+                <boxGeometry args={[0.56, 0.08, 0.62]} />
+                <meshStandardMaterial color="#2D323B" metalness={0.78} roughness={0.42} />
+              </mesh>
+              {/* Swing-out hydraulic lift arm parked neatly */}
+              <mesh position={[lx > 0 ? -0.45 : 0.45, 0.14, 0.45]} rotation={[0, lx > 0 ? 0.5 : -0.5, 0]}>
+                <boxGeometry args={[0.92, 0.11, 0.12]} />
+                <meshStandardMaterial color="#383E4A" metalness={0.75} roughness={0.4} />
+              </mesh>
+            </group>
+          ))}
+          {/* Overhead lift equalizer steel gantry beam */}
+          <mesh position={[0, 3.88, 0]}>
+            <boxGeometry args={[5.56, 0.22, 0.24]} />
+            <meshStandardMaterial color="#9E2025" metalness={0.48} roughness={0.38} />
+          </mesh>
+        </group>
+      )}
+
+      {/* Detailed Multi-Drawer Rolling Mechanic's Tool Chest (replaces primitive red cube!) */}
+      <group position={[-6.8, 0, -4.4]} rotation={[0, 0.35, 0]}>
+        <mesh position={[0, 0.72, 0]} castShadow>
+          <boxGeometry args={[1.38, 1.24, 0.68]} />
+          <meshStandardMaterial color="#C8282E" metalness={0.55} roughness={0.32} />
+        </mesh>
+        {/* Black rubberized mechanic's work mat on top */}
+        <mesh position={[0, 1.36, 0]}>
+          <boxGeometry args={[1.4, 0.04, 0.7]} />
+          <meshStandardMaterial color="#181B20" roughness={0.85} />
+        </mesh>
+        {/* Brushed aluminum drawer handles (5 stacked drawers) */}
+        {[0.28, 0.5, 0.72, 0.94, 1.16].map((dy) => (
+          <mesh key={dy} position={[0, dy, 0.35]}>
+            <boxGeometry args={[1.18, 0.045, 0.035]} />
+            <meshStandardMaterial color="#D8DEE6" metalness={0.9} roughness={0.22} />
+          </mesh>
+        ))}
+        {/* Caster wheels */}
+        {[
+          [-0.55, 0.06, -0.24],
+          [0.55, 0.06, -0.24],
+          [-0.55, 0.06, 0.24],
+          [0.55, 0.06, 0.24],
+        ].map(([cx, cy, cz], ci) => (
+          <mesh key={ci} position={[cx, cy, cz]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.06, 0.06, 0.05, 10]} />
+            <meshStandardMaterial color="#1C1F25" roughness={0.8} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Multi-Tier Steel Tire Rack with Semi-Slick Track Tires */}
+      <group position={[6.7, 0, -4.3]} rotation={[0, -0.35, 0]}>
+        {[-1.1, 1.1].map((rx) => (
+          <mesh key={rx} position={[rx, 1.1, 0]}>
+            <boxGeometry args={[0.08, 2.2, 0.72]} />
+            <meshStandardMaterial color="#38404C" metalness={0.75} roughness={0.4} />
+          </mesh>
+        ))}
+        {[0.55, 1.45].map((ry) => (
+          <group key={ry} position={[0, ry, 0]}>
+            <mesh position={[0, -0.28, 0]}>
+              <boxGeometry args={[2.24, 0.07, 0.62]} />
+              <meshStandardMaterial color="#4B5563" metalness={0.7} roughness={0.42} />
+            </mesh>
+            {[-0.78, -0.26, 0.26, 0.78].map((tx) => (
+              <mesh key={tx} position={[tx, 0.08, 0]} rotation={[0, 0, Math.PI / 2]} castShadow>
+                <torusGeometry args={[0.25, 0.11, 12, 22]} />
+                <meshStandardMaterial color="#1B1E23" roughness={0.86} metalness={0.05} />
+              </mesh>
+            ))}
+          </group>
+        ))}
+      </group>
+
+      {/* Hero Sculpted GLB Vehicle(s) */}
       {showcaseMode ? (
         <group>
           {SHOWCASE_NEW_CARS.map((c) => (
@@ -267,8 +379,8 @@ function TunerWorkshop({
                 spoilerStyle={c.spoilerStyle}
                 headlightTint={c.headlightTint}
                 isLocal={false}
-                timeOfDay="midnight"
-                outlinesEnabled={outlines}
+                timeOfDay="overcast"
+                renderStyle={renderStyle}
                 headlightQuality="low"
               />
             </group>
@@ -283,21 +395,23 @@ function TunerWorkshop({
           spoilerStyle={spoilerStyle}
           headlightTint={headlightTint}
           isLocal={false}
-          timeOfDay="midnight"
-          outlinesEnabled={outlines}
+          timeOfDay="overcast"
+          renderStyle={renderStyle}
           headlightQuality="low"
         />
       )}
 
       <OrbitControls
         autoRotate={!showcaseMode}
-        autoRotateSpeed={0.85}
+        autoRotateSpeed={0.7}
         enablePan={false}
-        target={showcaseMode ? [0, 0.7, -1.2] : [0, 0.65, 0]}
-        minDistance={showcaseMode ? 6.5 : 3.8}
-        maxDistance={showcaseMode ? 14 : 8.5}
-        maxPolarAngle={Math.PI / 2 - 0.06}
+        target={showcaseMode ? [0, 0.68, -1.1] : [0, 0.62, 0]}
+        minDistance={showcaseMode ? 6.2 : 3.6}
+        maxDistance={showcaseMode ? 13.5 : 8.2}
+        maxPolarAngle={Math.PI / 2 - 0.05}
       />
+
+      <Effects enableDof={false} />
     </>
   );
 }
@@ -316,23 +430,23 @@ export function Garage() {
   const setSpoilerStyle = useAppStore((s) => s.setSpoilerStyle);
   const setHeadlightTint = useAppStore((s) => s.setHeadlightTint);
   const setScreen = useAppStore((s) => s.setScreen);
-  const toonOutlines = useSettingsStore((s) => s.toonOutlines);
 
   const [showcaseMode, setShowcaseMode] = useState(false);
 
   const activeVehicle = VEHICLE_LIST.find((v) => v.id === vehicleId) ?? VEHICLE_LIST[0];
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#15171B]" data-testid="garage-screen">
+    <div className="relative h-full w-full overflow-hidden bg-[#14181F]" data-testid="garage-screen">
       <div className="absolute inset-0">
         <Canvas
           key={showcaseMode ? 'showcase' : 'single'}
-          dpr={[1, 1.5]}
+          shadows
+          dpr={[1, 1.75]}
           camera={{
-            position: showcaseMode ? [0, 3.1, 7.6] : [4.6, 1.95, 5.1],
-            fov: showcaseMode ? 48 : 44,
+            position: showcaseMode ? [0, 2.95, 7.6] : [4.45, 1.78, 4.95],
+            fov: showcaseMode ? 46 : 41,
           }}
-          gl={{ antialias: true }}
+          gl={{ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true }}
         >
           <TunerWorkshop
             vehicleId={activeVehicle.id}
@@ -341,7 +455,6 @@ export function Garage() {
             wheelStyle={wheelStyle}
             spoilerStyle={spoilerStyle}
             headlightTint={headlightTint}
-            outlines={toonOutlines}
             showcaseMode={showcaseMode}
           />
         </Canvas>
@@ -437,7 +550,7 @@ export function Garage() {
 
               <div className="space-y-1.5">
                 <div className="text-[10px] uppercase tracking-wider text-[#F4F0E8]/70">
-                  Body Paint
+                  Metallic Clearcoat Paint
                 </div>
                 <ColorSwatches value={color} onChange={setColor} />
               </div>
