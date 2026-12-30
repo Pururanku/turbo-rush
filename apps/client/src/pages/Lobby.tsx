@@ -25,6 +25,7 @@ import { Panel } from '../components/Panel';
 import { QuickChat } from '../components/QuickChat';
 import { VotePanel } from '../components/VotePanel';
 import { getSocket } from '../game/networking/socket';
+import { soundEngine } from '../game/systems/audio';
 import { useAppStore } from '../stores/useAppStore';
 
 const COLLISION_LABELS: Record<CollisionMode, string> = {
@@ -98,6 +99,7 @@ export function Lobby() {
 
   const toggleReady = () => {
     if (!me) return;
+    soundEngine.playReady();
     getSocket().emit('player:ready', { ready: !me.ready }, (res) => {
       if (!res.ok) setError(res.error.message);
       else setRoom(res.data);
@@ -108,6 +110,7 @@ export function Lobby() {
     vehicleId: (typeof room.players)[number]['vehicleId'],
     color: (typeof room.players)[number]['color'],
   ) => {
+    soundEngine.playVehicleSelect();
     setVehicleId(vehicleId);
     setColor(color);
     getSocket().emit(
@@ -128,6 +131,7 @@ export function Lobby() {
 
   const startRace = () => {
     setError(null);
+    soundEngine.playMenuConfirm();
     getSocket().emit('race:start', (res) => {
       if (!res.ok) setError(res.error.message);
     });

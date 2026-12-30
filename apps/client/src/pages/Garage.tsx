@@ -21,6 +21,7 @@ import { StatBar } from '../components/StatBar';
 import { getGuardrailPbrSet, getWorkshopFloorPbrSet } from '../game/assets/pbrTextures';
 import { Effects } from '../game/rendering/Effects';
 import { SceneEnvironment } from '../game/rendering/SceneEnvironment';
+import { soundEngine } from '../game/systems/audio';
 import { CarVisual } from '../game/vehicles/CarModel';
 import { useAppStore } from '../stores/useAppStore';
 import { useSettingsStore } from '../stores/useSettingsStore';
@@ -512,6 +513,7 @@ export function Garage() {
                   type="button"
                   data-testid={`garage-car-${v.id}`}
                   onClick={() => {
+                    soundEngine.playVehicleSelect();
                     setShowcaseMode(false);
                     setVehicleId(v.id);
                   }}
@@ -637,7 +639,15 @@ export function Garage() {
                 </div>
               </div>
 
-              <Button variant="primary" size="sm" className="w-full" onClick={() => setScreen('menu')}>
+              <Button
+                variant="primary"
+                size="sm"
+                className="w-full"
+                onClick={() => {
+                  soundEngine.playMenuConfirm();
+                  setScreen('menu');
+                }}
+              >
                 Select Machine
               </Button>
             </Panel>

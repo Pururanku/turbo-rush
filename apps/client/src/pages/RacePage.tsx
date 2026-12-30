@@ -80,6 +80,7 @@ declare global {
       results: unknown;
       cameraSamples?: { dt: number; speed: number; dist: number; fov: number; camY: number }[];
       perf?: { fps: number; drawCalls: number; triangles: number };
+      audio?: ReturnType<typeof soundEngine.getDiagnostics>;
       openPhotoMode?: () => void;
       setCamera?: (mode: CameraMode) => void;
       setPreset?: (preset: 'low' | 'medium' | 'high' | 'ultra') => void;
@@ -287,6 +288,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
           if (ev.type === 'checkpoint') soundEngine.playCheckpoint();
           if (ev.type === 'lap') soundEngine.playLap();
           if (ev.type === 'boost') soundEngine.playBoost();
+          if (ev.type === 'finish') soundEngine.playRaceFinish();
         },
         onResults: (results) => {
           const rep = controllerRef.current?.getReplay?.();
@@ -323,6 +325,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         if (ev.type === 'checkpoint') soundEngine.playCheckpoint();
         if (ev.type === 'lap') soundEngine.playLap();
         if (ev.type === 'boost') soundEngine.playBoost();
+        if (ev.type === 'finish') soundEngine.playRaceFinish();
       },
       onFinished: (results) => {
         const rep = controllerRef.current?.getReplay?.();
@@ -360,7 +363,15 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
     input.attach();
     controller.start();
     const initialCar = controller.getLocalRenderCar();
-    soundEngine.startEngine(initialCar?.vehicleId ?? vehicleId);
+    const initialOpponentVehicleIds = controller
+      .getRenderCars()
+      .filter((c) => c.id !== initialCar?.id)
+      .map((c) => c.vehicleId);
+    soundEngine.startRaceAudio(
+      initialCar?.vehicleId ?? vehicleId,
+      initialOpponentVehicleIds,
+      !isSpectating,
+    );
 
     const hudInterval = window.setInterval(() => {
       const targetId = isSpectating ? spectatorTargetRef.current ?? undefined : undefined;
@@ -371,31 +382,6 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
       const followed =
         (targetId ? cars.find((c) => c.id === targetId) : undefined) ??
         controller.getLocalRenderCar();
-
-      if (followed) {
-        const soloFrozen = raceMode === 'solo' && useRaceStore.getState().paused;
-        let nearestDist = 999;
-        for (const other of cars) {
-          if (other.id === followed.id) continue;
-          const d = Math.hypot(
-            other.state.x - followed.state.x,
-            other.state.y - followed.state.y,
-            other.state.z - followed.state.z,
-          );
-          if (d < nearestDist) nearestDist = d;
-        }
-        soundEngine.updateEngine(
-          soloFrozen ? 0 : Math.hypot(followed.state.vx, followed.state.vz),
-          soloFrozen ? false : followed.state.boostTimer > 0,
-          soloFrozen ? 1100 : followed.state.rpm,
-          followed.state.gear,
-          soloFrozen ? false : followed.state.drifting,
-          soloFrozen ? 0 : followed.state.driftFactor,
-          soloFrozen ? false : followed.state.inGutter,
-          controller.weather,
-          soloFrozen ? 999 : nearestDist,
-        );
-      }
 
       if (isTestHooksEnabled()) {
         const prevSamples = window.__TURBO_RUSH__?.cameraSamples ?? [];
@@ -427,6 +413,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
           results: controller.getResults(),
           cameraSamples: prevSamples,
           perf: perfRef.current,
+          audio: soundEngine.getDiagnostics(),
           openPhotoMode: () => togglePhotoMode(),
           setCamera: (mode) => useSettingsStore.getState().setCameraMode(mode),
           setPreset: (preset) => useSettingsStore.getState().applyPreset(preset),
@@ -447,7 +434,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         setLastReplay(rep);
       }
       controller.dispose();
-      soundEngine.stopEngine();
+      soundEngine.stopRaceAudio();
       if (isTestHooksEnabled()) {
         delete window.__TURBO_RUSH__;
       }

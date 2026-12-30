@@ -9,6 +9,7 @@ import {
 import { GameCanvas } from '../game/rendering/GameCanvas';
 import { ReplayGameController } from '../game/replay/ReplayGameController';
 import type { ReplayCameraMode } from '../game/replay/replayTypes';
+import { soundEngine } from '../game/systems/audio';
 import { useGlobalEscape } from '../game/systems/useGlobalEscape';
 import { useAppStore } from '../stores/useAppStore';
 
@@ -58,6 +59,14 @@ export function ReplayPage() {
   useEffect(() => {
     if (!controller) return;
     controller.start();
+    const firstCar = controller.getRenderCars()[0];
+    const otherIds = controller
+      .getRenderCars()
+      .slice(1)
+      .map((c) => c.vehicleId);
+    if (firstCar) {
+      soundEngine.startRaceAudio(firstCar.vehicleId, otherIds, false);
+    }
     const t = window.setInterval(() => {
       setTimeMs(controller.currentTimeMs);
       setPlaying(controller.playing);
@@ -68,6 +77,7 @@ export function ReplayPage() {
     return () => {
       window.clearInterval(t);
       controller.dispose();
+      soundEngine.stopRaceAudio();
     };
   }, [controller]);
 

@@ -1,5 +1,10 @@
 import { create } from 'zustand';
 import type { HandlingMode, TimeOfDay, WeatherType } from '@turbo-rush/shared';
+import type {
+  DynamicAudioRange,
+  PlaylistSelection,
+  SpatialAudioMode,
+} from '../game/audio/audioTypes';
 
 export type GraphicsPreset = 'low' | 'medium' | 'high' | 'ultra';
 export type RenderStyle = 'semi-realistic' | 'classic-anime';
@@ -35,19 +40,27 @@ interface PersistedSettings extends GraphicsOptions {
   weather: WeatherType;
   handlingMode: HandlingMode;
   skipRaceIntro: boolean;
+  muteAll: boolean;
+  masterVolume: number;
   musicEnabled: boolean;
   engineEnabled: boolean;
   sfxEnabled: boolean;
   ambientEnabled: boolean;
   musicVolume: number;
   engineVolume: number;
+  opponentVolume: number;
   sfxVolume: number;
   ambientVolume: number;
+  environmentVolume: number;
+  interfaceVolume: number;
+  dynamicRange: DynamicAudioRange;
+  spatialAudioMode: SpatialAudioMode;
+  musicTrack: PlaylistSelection;
   showDevOverlay: boolean;
   showPhysicsDebug: boolean;
 }
 
-const SETTINGS_KEY = 'turbo-rush-touge-settings-v2';
+const SETTINGS_KEY = 'turbo-rush-touge-settings-v3';
 
 export const PRESET_CONFIGS: Record<
   GraphicsPreset,
@@ -142,14 +155,22 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   weather: 'clear',
   handlingMode: 'balanced',
   skipRaceIntro: false,
+  muteAll: false,
+  masterVolume: 0.85,
   musicEnabled: true,
   engineEnabled: true,
   sfxEnabled: true,
   ambientEnabled: true,
-  musicVolume: 0.25,
-  engineVolume: 0.35,
-  sfxVolume: 0.5,
-  ambientVolume: 0.35,
+  musicVolume: 0.45,
+  engineVolume: 0.7,
+  opponentVolume: 0.65,
+  sfxVolume: 0.65,
+  ambientVolume: 0.48,
+  environmentVolume: 0.48,
+  interfaceVolume: 0.65,
+  dynamicRange: 'standard',
+  spatialAudioMode: 'spatial',
+  musicTrack: 'auto',
   showDevOverlay: false,
   showPhysicsDebug: false,
 };
@@ -220,14 +241,22 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     weather: s.weather,
     handlingMode: s.handlingMode,
     skipRaceIntro: s.skipRaceIntro,
+    muteAll: s.muteAll,
+    masterVolume: s.masterVolume,
     musicEnabled: s.musicEnabled,
     engineEnabled: s.engineEnabled,
     sfxEnabled: s.sfxEnabled,
     ambientEnabled: s.ambientEnabled,
     musicVolume: s.musicVolume,
     engineVolume: s.engineVolume,
+    opponentVolume: s.opponentVolume,
     sfxVolume: s.sfxVolume,
     ambientVolume: s.ambientVolume,
+    environmentVolume: s.environmentVolume,
+    interfaceVolume: s.interfaceVolume,
+    dynamicRange: s.dynamicRange,
+    spatialAudioMode: s.spatialAudioMode,
+    musicTrack: s.musicTrack,
     showDevOverlay: s.showDevOverlay,
     showPhysicsDebug: s.showPhysicsDebug,
   };
@@ -257,7 +286,13 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     saveSettings(extractPersisted(get()));
   },
   updateSettings: (partial) => {
-    set(partial);
+    const synced = { ...partial };
+    if (typeof partial.environmentVolume === 'number' && partial.ambientVolume === undefined) {
+      synced.ambientVolume = partial.environmentVolume;
+    } else if (typeof partial.ambientVolume === 'number' && partial.environmentVolume === undefined) {
+      synced.environmentVolume = partial.ambientVolume;
+    }
+    set(synced);
     saveSettings(extractPersisted(get()));
   },
   setCameraMode: (cameraMode) => set({ cameraMode }),

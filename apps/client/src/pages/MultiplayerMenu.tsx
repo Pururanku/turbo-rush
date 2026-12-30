@@ -12,6 +12,7 @@ import { Button } from '../components/Button';
 import { ConnectionBadge } from '../components/ConnectionBadge';
 import { Panel } from '../components/Panel';
 import { getSocket } from '../game/networking/socket';
+import { soundEngine } from '../game/systems/audio';
 import { useAppStore } from '../stores/useAppStore';
 
 export function MultiplayerMenu() {
@@ -106,6 +107,7 @@ export function MultiplayerMenu() {
           return;
         }
         setPendingInviteCode(null);
+        soundEngine.playRoomJoin();
         setRaceMode('multiplayer');
         setPlayerId(res.data.playerId);
         setPlayerRole(res.data.role);
@@ -148,6 +150,7 @@ export function MultiplayerMenu() {
           return;
         }
         setPendingInviteCode(null);
+        soundEngine.playRoomJoin();
         // Clean ?join= query string from URL after joining
         try {
           const url = new URL(window.location.href);

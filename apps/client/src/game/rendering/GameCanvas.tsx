@@ -1,13 +1,22 @@
 import { lazy, Suspense, useMemo, useRef } from 'react';
 import { Canvas, useFrame } from '@react-three/fiber';
 import { Stars } from '@react-three/drei';
-import { PerspectiveCamera, type Group } from 'three';
-import type { TimeOfDay, WeatherType } from '@turbo-rush/shared';
+import { PerspectiveCamera, Vector3, type Group } from 'three';
+import {
+  CAR_RADIUS,
+  computeTunnelFactor,
+  sampleTrackSurface,
+  type TimeOfDay,
+  type WeatherType,
+} from '@turbo-rush/shared';
 import type { GameController, RenderCarState } from '../systems/GameController';
 import type { ReplayCameraMode } from '../replay/replayTypes';
+import { soundEngine } from '../systems/audio';
 import { isTestHooksEnabled } from '../systems/input';
+import { useRaceStore } from '../../stores/useRaceStore';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { TrackMesh } from '../tracks/TrackMesh';
+import { TunnelStructures } from '../tracks/TunnelStructures';
 import { Barriers } from '../tracks/Barriers';
 import { Gates } from '../tracks/Gates';
 import { BoostPads } from '../tracks/BoostPads';
@@ -32,15 +41,19 @@ const LazyRapierProps = lazy(() =>
 function CarsAndCameraLayer({
   controller,
   timeOfDay,
+  weather,
   followCarId,
   cinematicCamera,
   photoConfig,
+  audioFrozen = false,
 }: {
   controller: GameController;
   timeOfDay: TimeOfDay;
+  weather: WeatherType;
   followCarId?: string | null;
   cinematicCamera?: ReplayCameraMode | null;
   photoConfig?: PhotoModeConfig | null;
+  audioFrozen?: boolean;
 }) {
   const carRefs = useRef<Map<string, Group>>(new Map());
   const exteriorRefs = useRef<Map<string, Group>>(new Map());
@@ -48,6 +61,10 @@ function CarsAndCameraLayer({
     Map<string, { pitch: number; roll: number; x: number; y: number; z: number }>
   >(new Map());
   const localVisualRef = useRef<VisualVehicleTransform | null>(null);
+  const prevAudioCamPosRef = useRef<Vector3 | null>(null);
+  const prevHeroVelRef = useRef<{ vx: number; vz: number } | null>(null);
+  const audioAccumRef = useRef(0);
+  const camFwdVec = useMemo(() => new Vector3(), []);
   const cars = controller.getRenderCars();
   const preset = useSettingsStore((s) => s.graphicsPreset);
   const renderStyle = useSettingsStore((s) => s.renderStyle);
@@ -141,6 +158,168 @@ function CarsAndCameraLayer({
       cinematicCamera,
       photoConfig,
     });
+
+    // 4. Adaptive audio telemetry (~25 Hz throttled; Web Audio setTargetAtTime interpolates smoothly at 48 kHz)
+    audioAccumRef.current += dt;
+    const heroCar = liveCars.find((c) => c.id === targetId);
+    if (heroCar && targetTransform && audioAccumRef.current >= 0.04) {
+      const audioDt = audioAccumRef.current;
+      audioAccumRef.current = 0;
+      const frozenAudio = audioFrozen || Boolean(photoConfig?.active) || useRaceStore.getState().paused;
+      const st = heroCar.state;
+      const fx = Math.sin(st.yaw);
+      const fz = Math.cos(st.yaw);
+      const rx = -fz;
+      const rz = fx;
+      const forwardSpeedMs = st.vx * fx + st.vz * fz;
+      const lateralSpeedMs = st.vx * rx + st.vz * rz;
+      const speedMs = Math.hypot(st.vx, st.vz);
+      const surf = sampleTrackSurface(controller.track, st.x, st.z, st.trackIndex, st.y);
+      const edgeRatio = Math.abs(surf.lateral) / Math.max(1, surf.halfWidth);
+      const tunnelFactor = computeTunnelFactor(controller.track, surf.index);
+      const boosting = st.boostTimer > 0 || st.nitroCooldown > 0.6;
+
+      // Detect barrier/guardrail & car-to-car physical collision impulses without extra network traffic
+      const prevV = prevHeroVelRef.current;
+      if (prevV && !frozenAudio && audioDt > 0.002) {
+        const dvx = st.vx - prevV.vx;
+        const dvz = st.vz - prevV.vz;
+        const impulse = Math.hypot(dvx, dvz);
+        const maxLat = Math.max(controller.track.halfWidth, surf.halfWidth) - CAR_RADIUS;
+        const atWall = Math.abs(surf.lateral) >= maxLat - 0.25;
+
+        if (atWall && speedMs > 4) {
+          const isConcreteWall = tunnelFactor > 0.35 || surf.lateral > 0;
+          const surface = isConcreteWall ? 'concrete' : 'guardrail';
+          if (impulse > 2.2) {
+            soundEngine.triggerCollision({
+              surface,
+              severity: Math.min(1, impulse / 16),
+              scraping: true,
+              scrapeSpeedMs: speedMs,
+            });
+          } else if (speedMs > 7) {
+            soundEngine.triggerCollision({
+              surface,
+              severity: 0.14,
+              scraping: true,
+              scrapeSpeedMs: speedMs,
+            });
+          }
+        } else if (impulse > 2.8) {
+          // Check proximity to any rival car for vehicle-to-vehicle impact
+          let hitCar = false;
+          for (const other of liveCars) {
+            if (other.id === heroCar.id) continue;
+            const d = Math.hypot(other.state.x - st.x, other.state.z - st.z);
+            if (d < CAR_RADIUS * 2.55) {
+              hitCar = true;
+              break;
+            }
+          }
+          if (hitCar) {
+            soundEngine.triggerCollision({
+              surface: 'car',
+              severity: Math.min(1, impulse / 15),
+            });
+          }
+        }
+      }
+      prevHeroVelRef.current = { vx: st.vx, vz: st.vz };
+
+      // Camera 3D AudioListener coordinates & velocity for Doppler/spatialization
+      camera.getWorldDirection(camFwdVec);
+      const prevCam = prevAudioCamPosRef.current;
+      const camVelX = prevCam && audioDt > 0.002 ? (camera.position.x - prevCam.x) / audioDt : st.vx;
+      const camVelY = prevCam && audioDt > 0.002 ? (camera.position.y - prevCam.y) / audioDt : st.vy;
+      const camVelZ = prevCam && audioDt > 0.002 ? (camera.position.z - prevCam.z) / audioDt : st.vz;
+      if (!prevAudioCamPosRef.current) {
+        prevAudioCamPosRef.current = camera.position.clone();
+      } else {
+        prevAudioCamPosRef.current.copy(camera.position);
+      }
+      const distToHeroM = Math.hypot(
+        camera.position.x - targetTransform.x,
+        camera.position.y - (targetTransform.y ?? st.y),
+        camera.position.z - targetTransform.z,
+      );
+
+      const audioCamMode = cinematicCamera
+        ? controller.isSpectating
+          ? 'spectator'
+          : 'replay'
+        : useSettingsStore.getState().cameraMode;
+
+      const opponents = [];
+      for (const c of liveCars) {
+        if (c.id === heroCar.id) continue;
+        opponents.push({
+          id: c.id,
+          vehicleId: c.vehicleId,
+          x: c.state.x,
+          y: c.state.y,
+          z: c.state.z,
+          vx: c.state.vx,
+          vy: c.state.vy,
+          vz: c.state.vz,
+          rpm: c.state.rpm,
+          speedMs: Math.hypot(c.state.vx, c.state.vz),
+          drifting: c.state.drifting,
+          disconnected: c.disconnected,
+        });
+      }
+
+      soundEngine.updateRaceFrame(
+        {
+          vehicleId: heroCar.vehicleId,
+          x: st.x,
+          y: st.y,
+          z: st.z,
+          vx: st.vx,
+          vy: st.vy,
+          vz: st.vz,
+          speedMs,
+          forwardSpeedMs,
+          lateralSpeedMs,
+          rpm: st.rpm,
+          gear: st.gear,
+          throttle: st.braking ? 0 : Math.max(0, Math.min(1, st.weightTransfer * 0.9 + (boosting ? 1 : 0.25))),
+          braking: st.braking,
+          reversing: st.reversing,
+          handbrake: st.handbrakeActive,
+          boosting,
+          slipAngle: st.slipAngle,
+          drifting: st.drifting,
+          driftFactor: st.driftFactor,
+          rearGrip: st.rearGrip,
+          inGutter: st.inGutter,
+          gutterFactor: st.gutterFactor,
+          edgeRatio,
+          tunnelFactor,
+          weather,
+          frozen: frozenAudio,
+        },
+        opponents,
+        {
+          mode: audioCamMode,
+          cinematicSubMode: cinematicCamera ?? null,
+          posX: camera.position.x,
+          posY: camera.position.y,
+          posZ: camera.position.z,
+          fwdX: camFwdVec.x,
+          fwdY: camFwdVec.y,
+          fwdZ: camFwdVec.z,
+          upX: camera.up.x,
+          upY: camera.up.y,
+          upZ: camera.up.z,
+          velX: camVelX,
+          velY: camVelY,
+          velZ: camVelZ,
+          distToHeroM,
+        },
+        audioDt,
+      );
+    }
 
     // Dev/test-only per-frame driving camera telemetry (excludes pre-race intro cuts)
     const inIntro = (controller.getCountdownProgress?.() ?? null) !== null;
@@ -377,6 +556,7 @@ export function GameCanvas({
       )}
 
       <TrackMesh track={controller.track} timeOfDay={effectiveTime} weather={effectiveWeather} />
+      <TunnelStructures track={controller.track} />
       <GutterChannels track={controller.track} />
       <Barriers track={controller.track} />
       <Gates
@@ -399,6 +579,7 @@ export function GameCanvas({
       <CarsAndCameraLayer
         controller={controller}
         timeOfDay={effectiveTime}
+        weather={effectiveWeather}
         followCarId={followCarId}
         cinematicCamera={cinematicCamera}
         photoConfig={photoConfig}

@@ -1,175 +1,183 @@
-import { getVehicleDef, type VehicleId, type WeatherType } from '@turbo-rush/shared';
+import type { TrackId, VehicleId, WeatherType } from '@turbo-rush/shared';
 import { useSettingsStore } from '../../stores/useSettingsStore';
+import { AmbienceAudio } from '../audio/AmbienceAudio';
+import { AudioAssetManager } from '../audio/AudioAssetManager';
+import { AudioMixer } from '../audio/AudioMixer';
+import { CollisionAudio } from '../audio/CollisionAudio';
+import { LocalEngineAudio } from '../audio/EngineAudio';
+import { InterfaceAudio } from '../audio/InterfaceAudio';
+import { MusicDirector } from '../audio/MusicDirector';
+import { SpatialOpponentsAudio } from '../audio/SpatialOpponentsAudio';
+import { TireSurfaceAudio } from '../audio/TireSurfaceAudio';
+import type {
+  AudioSettingsSnapshot,
+  CameraAudioState,
+  CollisionAudioEvent,
+  LocalAudioTelemetry,
+  MusicCategory,
+  OpponentAudioTelemetry,
+  UiSfxName,
+} from '../audio/audioTypes';
+
+function readAudioSettings(): AudioSettingsSnapshot {
+  const s = useSettingsStore.getState();
+  return {
+    muteAll: s.muteAll,
+    masterVolume: s.masterVolume,
+    musicEnabled: s.musicEnabled,
+    musicVolume: s.musicVolume,
+    engineEnabled: s.engineEnabled,
+    engineVolume: s.engineVolume,
+    opponentVolume: s.opponentVolume,
+    environmentVolume: s.environmentVolume,
+    ambientEnabled: s.ambientEnabled,
+    sfxEnabled: s.sfxEnabled,
+    sfxVolume: s.sfxVolume,
+    interfaceVolume: s.interfaceVolume,
+    dynamicRange: s.dynamicRange,
+    spatialAudioMode: s.spatialAudioMode,
+    musicTrack: s.musicTrack,
+  };
+}
 
 /**
- * Original procedural Web Audio sound engine:
- * - Vehicle-specific twin-oscillator engine synth (inline-4, rotary, boxer AWD, twin-turbo GT)
- * - Turbo spool whine & gear-upshift blow-off chirp
- * - Filtered noise tire screech during touge drifts
- * - Distinct roadside gutter-channel tire rumble feedback
- * - Weather rainfall & high-speed wind ambience layer
- * - Distance-attenuated nearby rival engine presence
- * - Original 148 BPM procedural Eurobeat-inspired synth bass & arpeggio
+ * Turbo Rush: Midnight Pass — Unified Adaptive Automotive Audio & Soundtrack Engine.
+ * Orchestrates:
+ * - 8-bus Web Audio mixer with dynamic range control, peak limiting, camera EQ & tunnel reverb
+ * - Shared Ogg Opus AudioBuffer cache with lazy track & vehicle-bank loading
+ * - Multi-RPM 5-band layered engine audio for all 7 vehicles + turbo/BOV/pops/transmission
+ * - Dynamic slip-driven tire & road surface layers (asphalt, squeal, drift, gravel, grass, wet, gutter)
+ * - Cooldown-throttled multi-variation collisions & metallic guardrail scrape
+ * - Japanese mountain forest, rainfall, speed wind, and tunnel bore ambience
+ * - 3D spatialized virtualized multiplayer opponent audio (zero extra Socket.IO traffic)
+ * - Adaptive 6-category original Japanese racing soundtrack with smooth crossfades
+ * - Refined motorsport UI & telemetry interface sound effects
  */
 class SoundEngine {
-  private ctx: AudioContext | null = null;
-  private engineOsc1: OscillatorNode | null = null;
-  private engineOsc2: OscillatorNode | null = null;
-  private turboOsc: OscillatorNode | null = null;
-  private engineGain: GainNode | null = null;
-  private turboGain: GainNode | null = null;
-  private driftGain: GainNode | null = null;
-  private driftNoise: AudioBufferSourceNode | null = null;
-  private gutterGain: GainNode | null = null;
-  private gutterOsc: OscillatorNode | null = null;
-  private ambientGain: GainNode | null = null;
-  private ambientFilter: BiquadFilterNode | null = null;
-  private ambientNoise: AudioBufferSourceNode | null = null;
-  private rivalOsc: OscillatorNode | null = null;
-  private rivalGain: GainNode | null = null;
-  private musicTimer: number | null = null;
-  private musicStep = 0;
-  private lastGear = 1;
-  private activeVehicleId: VehicleId = 'hachiro';
+  readonly mixer = new AudioMixer();
+  readonly assets = new AudioAssetManager();
+  readonly engine = new LocalEngineAudio(this.mixer, this.assets);
+  readonly tires = new TireSurfaceAudio(this.mixer, this.assets);
+  readonly collisions = new CollisionAudio(this.mixer, this.assets);
+  readonly ambience = new AmbienceAudio(this.mixer, this.assets);
+  readonly opponents = new SpatialOpponentsAudio(this.mixer, this.assets);
+  readonly music = new MusicDirector(this.mixer, this.assets);
+  readonly ui = new InterfaceAudio(this.mixer, this.assets);
 
-  private ensureContext(): AudioContext | null {
-    if (typeof window === 'undefined') return null;
-    if (!this.ctx) {
-      const AC =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!AC) return null;
-      this.ctx = new AC();
+  private initialized = false;
+  private raceActive = false;
+  private settingsUnsub: (() => void) | null = null;
+  private gestureAttached = false;
+
+  private ensureInitialized(): AudioContext | null {
+    const ctx = this.mixer.ensureContext();
+    if (!ctx) return null;
+    this.assets.bindContext(ctx);
+
+    if (!this.initialized) {
+      this.initialized = true;
+      const snap = readAudioSettings();
+      this.mixer.applySettings(snap);
+      this.music.setEnabled(snap.musicEnabled && !snap.muteAll);
+      this.music.setPlaylist(snap.musicTrack);
+      this.ui.preload();
+
+      this.settingsUnsub = useSettingsStore.subscribe(() => {
+        this.syncSettings();
+      });
     }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => undefined);
-    }
-    return this.ctx;
+    return ctx;
+  }
+
+  /** Attach lightweight one-time browser autoplay unlock listeners on first pointer/keyboard gesture */
+  attachAutoplayUnlock(): void {
+    if (typeof window === 'undefined' || this.gestureAttached) return;
+    this.gestureAttached = true;
+    const onGesture = () => {
+      this.unlock();
+      window.removeEventListener('pointerdown', onGesture, true);
+      window.removeEventListener('keydown', onGesture, true);
+    };
+    window.addEventListener('pointerdown', onGesture, { capture: true, passive: true });
+    window.addEventListener('keydown', onGesture, { capture: true, passive: true });
   }
 
   unlock(): void {
-    this.ensureContext();
+    const ctx = this.ensureInitialized();
+    if (!ctx) return;
+    this.syncSettings();
+    this.music.onUnlocked();
   }
 
+  syncSettings(): void {
+    const snap = readAudioSettings();
+    this.mixer.applySettings(snap);
+    this.music.setEnabled(snap.musicEnabled && !snap.muteAll);
+    this.music.setPlaylist(snap.musicTrack);
+    this.opponents.setMode(snap.spatialAudioMode);
+  }
+
+  /** Smoothly transitions the original Japanese soundtrack for the active screen/context */
+  setMusicContext(category: MusicCategory): void {
+    this.ensureInitialized();
+    this.mixer.setInActiveRace(category === 'race-circuit' || category === 'race-downhill');
+    this.syncSettings();
+    this.music.setContext(category);
+  }
+
+  setRaceMusicForTrack(trackId: TrackId): void {
+    const cat: MusicCategory =
+      trackId === 'kuroyama-peak-downhill' ? 'race-downhill' : 'race-circuit';
+    this.setMusicContext(cat);
+  }
+
+  /** Starts all live race audio layers cleanly (engine, tires, collisions, ambience, spatial opponents) */
+  startRaceAudio(
+    vehicleId: VehicleId = 'hachiro',
+    opponentVehicleIds: readonly VehicleId[] = [],
+    playIgnition = true,
+  ): void {
+    const ctx = this.ensureInitialized();
+    if (!ctx) return;
+    this.raceActive = true;
+    const snap = readAudioSettings();
+    this.mixer.setInActiveRace(true);
+    this.mixer.applySettings(snap);
+
+    this.engine.start(vehicleId, playIgnition);
+    this.tires.start();
+    this.collisions.start();
+    this.ambience.start();
+    this.opponents.start(snap.spatialAudioMode, opponentVehicleIds);
+  }
+
+  /** Backwards-compatible alias used by existing hooks */
   startEngine(vehicleId: VehicleId = 'hachiro'): void {
-    this.activeVehicleId = vehicleId;
-    const s = useSettingsStore.getState();
-    if (!s.engineEnabled && !s.sfxEnabled && !s.ambientEnabled) return;
-    const ctx = this.ensureContext();
-    if (!ctx || this.engineOsc1) return;
-
-    const prof = getVehicleDef(vehicleId).soundProfile;
-
-    // Primary vehicle-specific twin oscillators
-    const gain = ctx.createGain();
-    gain.gain.value = 0;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.value = vehicleId === 'kitsune' ? 920 : 560;
-
-    const osc1 = ctx.createOscillator();
-    osc1.type = prof.oscType;
-    osc1.frequency.value = prof.baseFreq;
-
-    const osc2 = ctx.createOscillator();
-    osc2.type = 'triangle';
-    osc2.frequency.value = prof.baseFreq * prof.harmonicMult;
-
-    osc1.connect(filter);
-    osc2.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    osc1.start();
-    osc2.start();
-
-    this.engineOsc1 = osc1;
-    this.engineOsc2 = osc2;
-    this.engineGain = gain;
-
-    // Turbo spool harmonic whine
-    const tOsc = ctx.createOscillator();
-    tOsc.type = 'sine';
-    tOsc.frequency.value = 650;
-    const tGain = ctx.createGain();
-    tGain.gain.value = 0;
-    tOsc.connect(tGain);
-    tGain.connect(ctx.destination);
-    tOsc.start();
-    this.turboOsc = tOsc;
-    this.turboGain = tGain;
-
-    // Distance-attenuated nearby rival car engine layer
-    const rOsc = ctx.createOscillator();
-    rOsc.type = 'sawtooth';
-    rOsc.frequency.value = 78;
-    const rFilter = ctx.createBiquadFilter();
-    rFilter.type = 'lowpass';
-    rFilter.frequency.value = 340;
-    const rGain = ctx.createGain();
-    rGain.gain.value = 0;
-    rOsc.connect(rFilter);
-    rFilter.connect(rGain);
-    rGain.connect(ctx.destination);
-    rOsc.start();
-    this.rivalOsc = rOsc;
-    this.rivalGain = rGain;
-
-    // Shared white-noise buffer for tire screech & weather/wind ambience
-    const bufLen = ctx.sampleRate * 1;
-    const noiseBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
-    const data = noiseBuf.getChannelData(0);
-    for (let i = 0; i < bufLen; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-
-    // Tire screech bandpass noise
-    const noise = ctx.createBufferSource();
-    noise.buffer = noiseBuf;
-    noise.loop = true;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass';
-    bp.frequency.value = 1450;
-    bp.Q.value = 5.5;
-    const dGain = ctx.createGain();
-    dGain.gain.value = 0;
-    noise.connect(bp);
-    bp.connect(dGain);
-    dGain.connect(ctx.destination);
-    noise.start();
-    this.driftNoise = noise;
-    this.driftGain = dGain;
-
-    // Gutter concrete-channel rumble oscillator
-    const gOsc = ctx.createOscillator();
-    gOsc.type = 'triangle';
-    gOsc.frequency.value = 92;
-    const gGain = ctx.createGain();
-    gGain.gain.value = 0;
-    gOsc.connect(gGain);
-    gGain.connect(ctx.destination);
-    gOsc.start();
-    this.gutterOsc = gOsc;
-    this.gutterGain = gGain;
-
-    // Wind & weather rain ambience layer
-    const ambNoise = ctx.createBufferSource();
-    ambNoise.buffer = noiseBuf;
-    ambNoise.loop = true;
-    const ambFilter = ctx.createBiquadFilter();
-    ambFilter.type = 'lowpass';
-    ambFilter.frequency.value = 850;
-    const ambGain = ctx.createGain();
-    ambGain.gain.value = 0;
-    ambNoise.connect(ambFilter);
-    ambFilter.connect(ambGain);
-    ambGain.connect(ctx.destination);
-    ambNoise.start();
-    this.ambientNoise = ambNoise;
-    this.ambientFilter = ambFilter;
-    this.ambientGain = ambGain;
+    this.startRaceAudio(vehicleId, [], true);
   }
 
+  /**
+   * Per-frame (~60 Hz) continuous telemetry update driven from GameCanvas `useFrame`
+   * strictly AFTER vehicle transforms and camera matrices have updated.
+   */
+  updateRaceFrame(
+    local: LocalAudioTelemetry,
+    opponents: readonly OpponentAudioTelemetry[],
+    camera: CameraAudioState,
+    dt: number,
+  ): void {
+    if (!this.raceActive) return;
+    if (!this.mixer.getContext()) return;
+
+    this.mixer.updateCameraAndTunnel(camera, local.tunnelFactor);
+    this.engine.update(local, dt);
+    this.tires.update(local);
+    this.collisions.updateScrape(local.speedMs, local.frozen);
+    this.ambience.update(local);
+    this.opponents.update(opponents, camera, local.frozen);
+  }
+
+  /** Legacy compatibility wrapper (safe no-op if full frame updater is active) */
   updateEngine(
     speedMs: number,
     boosting: boolean,
@@ -179,199 +187,146 @@ class SoundEngine {
     driftFactor = 0,
     inGutter = false,
     weather: WeatherType = 'clear',
-    nearestRivalDistM = 999,
+    _nearestRivalDistM = 999,
   ): void {
-    const s = useSettingsStore.getState();
-    if (!this.ctx) return;
+    if (!this.raceActive || !this.mixer.getContext()) return;
+    this.engine.update(
+      {
+        vehicleId: 'hachiro',
+        x: 0,
+        y: 0,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: speedMs,
+        speedMs,
+        forwardSpeedMs: speedMs,
+        lateralSpeedMs: 0,
+        rpm,
+        gear,
+        throttle: boosting ? 1 : 0.5,
+        braking: false,
+        reversing: gear === 0,
+        handbrake: false,
+        boosting,
+        slipAngle: drifting ? 0.3 : 0,
+        drifting,
+        driftFactor,
+        rearGrip: drifting ? 0.6 : 1,
+        inGutter,
+        gutterFactor: inGutter ? 1 : 0,
+        edgeRatio: 0,
+        tunnelFactor: 0,
+        weather,
+        frozen: false,
+      },
+      0.05,
+    );
+  }
 
-    const prof = getVehicleDef(this.activeVehicleId).soundProfile;
-    const rpmNorm = Math.max(0, Math.min(1.25, (rpm - 1000) / Math.max(4000, prof.redlineRpm - 1000)));
+  triggerCollision(event: CollisionAudioEvent): void {
+    if (!this.raceActive) return;
+    this.collisions.trigger(event);
+  }
 
-    if (this.engineGain && this.engineOsc1 && this.engineOsc2) {
-      if (!s.engineEnabled) {
-        this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
-      } else {
-        const freq = prof.baseFreq + rpmNorm * 175 + (boosting ? 28 : 0);
-        this.engineOsc1.frequency.setTargetAtTime(freq, this.ctx.currentTime, 0.045);
-        this.engineOsc2.frequency.setTargetAtTime(freq * prof.harmonicMult, this.ctx.currentTime, 0.045);
-        this.engineGain.gain.setTargetAtTime(
-          s.engineVolume * (0.045 + Math.min(1, speedMs / 50) * 0.085),
-          this.ctx.currentTime,
-          0.07,
-        );
-      }
-    }
-
-    if (this.turboOsc && this.turboGain) {
-      const turboVol =
-        s.engineEnabled && prof.turboWhine > 0.15
-          ? s.engineVolume * 0.03 * prof.turboWhine * (boosting ? 1.5 : rpmNorm)
-          : 0;
-      this.turboOsc.frequency.setTargetAtTime(620 + rpmNorm * 1350 + (boosting ? 350 : 0), this.ctx.currentTime, 0.06);
-      this.turboGain.gain.setTargetAtTime(turboVol, this.ctx.currentTime, 0.07);
-    }
-
-    if (gear > this.lastGear && speedMs > 8) {
-      // Gear upshift turbo flutter chirp
-      this.playTone(prof.turboWhine > 0.5 ? 1050 : 840, 0.06, 'sine', 0.075);
-    }
-    this.lastGear = gear;
-
-    if (this.driftGain) {
-      const intensity = Math.max(0.25, Math.min(1, driftFactor));
-      const targetDriftVol =
-        s.sfxEnabled && drifting && speedMs > 9 ? s.sfxVolume * 0.16 * intensity : 0;
-      this.driftGain.gain.setTargetAtTime(targetDriftVol, this.ctx.currentTime, 0.06);
-    }
-
-    if (this.gutterGain && this.gutterOsc) {
-      const gutterVol = s.sfxEnabled && inGutter && speedMs > 10 ? s.sfxVolume * 0.12 : 0;
-      this.gutterOsc.frequency.setTargetAtTime(75 + speedMs * 1.4, this.ctx.currentTime, 0.05);
-      this.gutterGain.gain.setTargetAtTime(gutterVol, this.ctx.currentTime, 0.05);
-    }
-
-    // Ambient rain + high-speed wind soundscape
-    if (this.ambientGain && this.ambientFilter) {
-      if (!s.ambientEnabled) {
-        this.ambientGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.08);
-      } else {
-        const rainBase =
-          weather === 'heavy-rain' ? 0.12 : weather === 'light-rain' ? 0.065 : weather === 'snow' ? 0.045 : 0.015;
-        const windAdd = Math.max(0, (speedMs - 20) / 40) * 0.08;
-        this.ambientFilter.frequency.setTargetAtTime(
-          weather === 'heavy-rain' ? 1900 : weather === 'light-rain' ? 1400 : 620 + speedMs * 14,
-          this.ctx.currentTime,
-          0.12,
-        );
-        this.ambientGain.gain.setTargetAtTime(
-          s.ambientVolume * (rainBase + windAdd),
-          this.ctx.currentTime,
-          0.1,
-        );
-      }
-    }
-
-    // Distance-attenuated nearby opponent engine hum (within 28m)
-    if (this.rivalGain && this.rivalOsc) {
-      const prox = Math.max(0, 1 - nearestRivalDistM / 28);
-      const rVol = s.engineEnabled && prox > 0.02 ? s.engineVolume * 0.055 * prox * prox : 0;
-      this.rivalOsc.frequency.setTargetAtTime(84 + prox * 38, this.ctx.currentTime, 0.08);
-      this.rivalGain.gain.setTargetAtTime(rVol, this.ctx.currentTime, 0.08);
-    }
+  stopRaceAudio(): void {
+    this.raceActive = false;
+    this.engine.stop();
+    this.tires.stop();
+    this.collisions.stop();
+    this.ambience.stop();
+    this.opponents.stop();
+    this.mixer.resetRaceEffects();
+    this.syncSettings();
   }
 
   stopEngine(): void {
-    try {
-      this.engineOsc1?.stop();
-      this.engineOsc2?.stop();
-      this.turboOsc?.stop();
-      this.driftNoise?.stop();
-      this.gutterOsc?.stop();
-      this.ambientNoise?.stop();
-      this.rivalOsc?.stop();
-    } catch {
-      // ignore if already stopped
-    }
-    this.engineOsc1 = null;
-    this.engineOsc2 = null;
-    this.turboOsc = null;
-    this.engineGain = null;
-    this.turboGain = null;
-    this.driftNoise = null;
-    this.driftGain = null;
-    this.gutterOsc = null;
-    this.gutterGain = null;
-    this.ambientNoise = null;
-    this.ambientFilter = null;
-    this.ambientGain = null;
-    this.rivalOsc = null;
-    this.rivalGain = null;
+    this.stopRaceAudio();
   }
 
-  playTone(freq: number, durationS: number, type: OscillatorType = 'sine', gainScale = 0.22): void {
-    const s = useSettingsStore.getState();
-    if (!s.sfxEnabled) return;
-    const ctx = this.ensureContext();
-    if (!ctx) return;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.value = freq;
-    gain.gain.value = s.sfxVolume * gainScale;
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + durationS);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + durationS);
-  }
-
-  playCountdown(label: string): void {
-    if (label === 'GO!') {
-      this.playTone(880, 0.34, 'sawtooth', 0.22);
-    } else {
-      this.playTone(440, 0.16, 'triangle', 0.2);
-    }
-  }
-
-  playCheckpoint(): void {
-    this.playTone(622, 0.12, 'triangle', 0.16);
-  }
-
-  playLap(): void {
-    this.playTone(523.25, 0.12, 'triangle', 0.22);
-    window.setTimeout(() => this.playTone(783.99, 0.22, 'triangle', 0.22), 110);
-  }
-
-  playBoost(): void {
-    this.playTone(280, 0.26, 'sawtooth', 0.14);
-  }
-
-  /** Original 148 BPM procedural Eurobeat-style driving octave bass + synth riff */
   startMusic(): void {
-    if (this.musicTimer !== null) return;
-    const bassLine = [73.42, 146.83, 73.42, 146.83, 87.31, 174.61, 98.0, 196.0];
-    const leadLine = [293.66, 349.23, 440.0, 392.0, 349.23, 329.63, 293.66, 261.63];
-
-    this.musicTimer = window.setInterval(() => {
-      const s = useSettingsStore.getState();
-      if (!s.musicEnabled || !this.ctx || this.ctx.state !== 'running') return;
-
-      const idx = this.musicStep % bassLine.length;
-      const now = this.ctx.currentTime;
-
-      const bass = this.ctx.createOscillator();
-      const bGain = this.ctx.createGain();
-      bass.type = 'sawtooth';
-      bass.frequency.value = bassLine[idx];
-      bGain.gain.value = s.musicVolume * 0.055;
-      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
-      bass.connect(bGain);
-      bGain.connect(this.ctx.destination);
-      bass.start(now);
-      bass.stop(now + 0.18);
-
-      if (this.musicStep % 2 === 0) {
-        const lead = this.ctx.createOscillator();
-        const lGain = this.ctx.createGain();
-        lead.type = 'square';
-        lead.frequency.value = leadLine[(this.musicStep / 2) % leadLine.length];
-        lGain.gain.value = s.musicVolume * 0.032;
-        lGain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
-        lead.connect(lGain);
-        lGain.connect(this.ctx.destination);
-        lead.start(now);
-        lead.stop(now + 0.16);
-      }
-
-      this.musicStep += 1;
-    }, 202);
+    this.attachAutoplayUnlock();
+    this.ensureInitialized();
+    this.syncSettings();
+    this.music.setContext('menu');
   }
 
   stopMusic(): void {
-    if (this.musicTimer !== null) {
-      window.clearInterval(this.musicTimer);
-      this.musicTimer = null;
-    }
+    this.music.stop();
+  }
+
+  // Refined Motorsport Interface & Race Event Sound Effects
+  playUi(name: UiSfxName, gainMult = 1): void {
+    this.ensureInitialized();
+    this.ui.play(name, gainMult);
+  }
+
+  playMenuSelect(): void {
+    this.playUi('select');
+  }
+
+  playMenuConfirm(): void {
+    this.playUi('confirm');
+  }
+
+  playVehicleSelect(): void {
+    this.playUi('vehicleSelect');
+  }
+
+  playRoomJoin(): void {
+    this.playUi('roomJoin');
+  }
+
+  playReady(): void {
+    this.playUi('ready');
+  }
+
+  playCountdown(label: string): void {
+    this.playUi(label === 'GO!' ? 'raceGo' : 'countdownTick');
+  }
+
+  playCheckpoint(): void {
+    this.playUi('checkpoint');
+  }
+
+  playLap(): void {
+    this.playUi('lap');
+  }
+
+  playBoost(): void {
+    this.playUi('turboBoost');
+  }
+
+  playRaceFinish(): void {
+    this.playUi('raceFinish');
+  }
+
+  playConnectionAlert(): void {
+    this.playUi('connectionAlert');
+  }
+
+  getDiagnostics(): {
+    contextState: string;
+    raceActive: boolean;
+    activeMusicUrl: string | null;
+    cachedBuffers: number;
+    failedBuffers: number;
+  } {
+    const stats = this.assets.getStats();
+    return {
+      contextState: this.mixer.getContext()?.state ?? 'uninitialized',
+      raceActive: this.raceActive,
+      activeMusicUrl: this.music.getActiveUrl(),
+      cachedBuffers: stats.cachedCount,
+      failedBuffers: stats.failedCount,
+    };
+  }
+
+  dispose(): void {
+    this.stopRaceAudio();
+    this.stopMusic();
+    this.settingsUnsub?.();
+    this.settingsUnsub = null;
   }
 }
 

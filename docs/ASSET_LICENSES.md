@@ -51,10 +51,31 @@ All 31 PBR textures in `apps/client/public/assets/textures/` (total ~9.37 MB unc
 
 ---
 
-## 3. Environment Lighting (HDRI / PMREM), Audio & Typography
+## 3. Studio Audio Assets & Original Japanese Racing Soundtrack (`Ogg Opus`)
+
+All **86 compressed Ogg Opus (`.ogg`, 48 kHz) audio assets** (`3.58 MB` total across all 8 organized subdirectories under `apps/client/public/assets/audio/`) are **100% original project-authored assets** compiled offline by [`scripts/build-audio-assets.mjs`](../scripts/build-audio-assets.mjs) (`scripts/audio/{dsp,engineSynth,fxSynth,musicSynth,oggOpusEncoder}.mjs`) and verified decodable via Chromium `AudioContext.decodeAudioData()` under the repository's **[MIT License](../LICENSE)**.
+
+Machine-readable audio manifest: [`apps/client/public/assets/audio/manifest.json`](../apps/client/public/assets/audio/manifest.json).
+
+| Directory (`apps/client/public/assets/audio/`) | Files | Content & Provenance | License |
+|---|---:|---|---|
+| `music/` | 7 | Original stereo-mastered Japanese racing soundtrack (NO 8-bit chiptune, NO copyrighted anime songs): `menu_midnight_overlook.ogg` (108 BPM Synthwave), `garage_tuner_workshop.ogg` (104 BPM City-Pop), `lobby_staging.ogg` (126 BPM Electronic), `race_midnight_rush.ogg` (154 BPM Eurobeat), `race_downhill_battle.ogg` (160 BPM Trance/Rock), `results_victory.ogg`, `results_finish.ogg` | MIT (Original) |
+| `engines/<vehicleId>/` + starters | 37 | 5 seamless multi-RPM bands (`idle`, `low`, `mid`, `high`, `decel`) for every vehicle (`hachiro` NA I4 ITB, `kage` Turbo I4, `raijin` Turbo I6, `kitsune` Twin-Rotor Rotary, `hayate` Unequal-Length Boxer-4 Rally AWD, `shiden` Twin-Turbo GT, `enso` NA Roadster) + `starter_crank.ogg` & `starter_rotary.ogg` | MIT (Original) |
+| `turbochargers/` | 6 | `turbo_spool_loop.ogg`, `bov_whoosh.ogg`, `bov_flutter_rally.ogg`, `exhaust_pop_1..3.ogg` | MIT (Original) |
+| `transmissions/` | 3 | `upshift_mech.ogg`, `downshift_blip.ogg`, `gear_whine_loop.ogg` | MIT (Original) |
+| `tires/` | 7 | `asphalt_roll_loop.ogg`, `tire_squeal_light_loop.ogg`, `tire_drift_heavy_loop.ogg`, `gravel_roll_loop.ogg`, `grass_roll_loop.ogg`, `wet_spray_loop.ogg`, `gutter_concrete_loop.ogg` | MIT (Original) |
+| `collisions/` | 8 | `car_impact_light.ogg`, `car_impact_heavy.ogg`, `guardrail_hit_1..2.ogg`, `guardrail_scrape_loop.ogg`, `concrete_thud_1..2.ogg`, `debris_gravel.ogg` | MIT (Original) |
+| `environment/` | 6 | `forest_night_loop.ogg`, `rain_light_loop.ogg`, `rain_heavy_loop.ogg`, `wind_rush_loop.ogg`, `tunnel_ambience_loop.ogg`, and stereo acoustic `tunnel_ir.ogg` (ConvolverNode IR) | MIT (Original) |
+| `interface/` | 12 | Refined motorsport UI & telemetry cues (`ui_select`, `ui_confirm`, `ui_vehicle_select`, `ui_room_join`, `ui_ready`, `ui_countdown_tick`, `ui_race_go`, `ui_checkpoint`, `ui_lap`, `ui_turbo_boost`, `ui_race_finish`, `ui_connection_alert`) | MIT (Original) |
+
+### Transparency & Drop-In Replacement Note for Real Recorded Automotive Foley
+All 86 audio files above are synthesized offline via physical combustion-order modeling, parallel exhaust/cavity formant resonators, Karplus-Strong plucked guitar synthesis, 7-voice supersaws, and algorithmic reverb/compression (then encoded to RFC 7845 Ogg Opus) so the repository stays **100% copyright-clean and redistributable without external unverified downloads**. They are **not** microphone field recordings of real vehicles. Teams wishing to substitute verified CC0 / CC-BY or self-recorded dyno/exhaust recordings later can drop replacement `.ogg` loops directly into the exact same file paths under `apps/client/public/assets/audio/engines/<vehicleId>/{idle,low,mid,high,decel}.ogg` (matching the RPM anchors in `manifest.json`) without modifying any runtime code, and append the source attribution to this table.
+
+---
+
+## 4. Environment Lighting (HDRI / PMREM) & Typography
 
 | Asset | Source / Implementation | License |
 |---|---|---|
 | Sky & Workshop HDR Reflection Maps | Runtime GPU-generated floating-point PMREM cubemaps via `@react-three/drei` `<Environment>` + `<Lightformer>` studio & mountain sky domes (`SceneEnvironment.tsx`) — zero external multi-megabyte `.hdr` files required | MIT (Original) |
-| Audio (Engines, SFX, Rain, Eurobeat Synth) | 100% original procedural Web Audio API synthesis (`apps/client/src/game/systems/audio.ts`) | MIT (Original) |
 | Typography (`Orbitron`, `Inter`) | Bundled locally via `@fontsource/orbitron` and `@fontsource/inter` | **SIL Open Font License 1.1** |

@@ -97,6 +97,17 @@ export interface GutterZone {
   dragPenalty: number;
 }
 
+/**
+ * Mountain concrete bore tunnel segment shared between 3D visual tunnel arches
+ * and smooth client Web Audio ConvolverNode tunnel acoustics.
+ */
+export interface TunnelZone {
+  id: number;
+  name: string;
+  startSampleIndex: number;
+  endSampleIndex: number;
+}
+
 export interface ElevationProfilePoint {
   frac: number; // 0..1 along timed route
   distM: number;
@@ -147,6 +158,7 @@ export interface BuiltTrack {
   spawnSlots: readonly SpawnSlot[];
   boostPads: readonly BoostPad[];
   gutterZones: readonly GutterZone[];
+  tunnelZones: readonly TunnelZone[];
 }
 
 function smoothElevations(points: Point3D[], isClosed: boolean, passes = 4): void {
@@ -526,6 +538,27 @@ export function buildTrack(def: TrackDefinition): BuiltTrack {
     }
   }
 
+  // Authentic Japanese mountain bore tunnel zones (shared for visual tunnel arches & ConvolverNode acoustics)
+  const tunnelZones: TunnelZone[] = [];
+  const tunnelSpecs: { name: string; startFrac: number; endFrac: number }[] = def.isClosed
+    ? [{ name: 'Kuroyama Ridge Tunnel', startFrac: 0.43, endFrac: 0.49 }]
+    : [
+        { name: 'Upper Cedar Tunnel', startFrac: 0.25, endFrac: 0.285 },
+        { name: 'Lower Gorge Tunnel', startFrac: 0.675, endFrac: 0.71 },
+      ];
+  const tRangeStart = def.isClosed ? 0 : startSampleIndex;
+  const tRangeSpan = def.isClosed ? count - 1 : finishSampleIndex - startSampleIndex;
+  for (const spec of tunnelSpecs) {
+    const sIdx = clamp(Math.round(tRangeStart + spec.startFrac * tRangeSpan), 4, count - 8);
+    const eIdx = clamp(Math.round(tRangeStart + spec.endFrac * tRangeSpan), sIdx + 6, count - 4);
+    tunnelZones.push({
+      id: tunnelZones.length,
+      name: spec.name,
+      startSampleIndex: sIdx,
+      endSampleIndex: eIdx,
+    });
+  }
+
   return {
     id: def.id,
     name: def.name,
@@ -553,5 +586,6 @@ export function buildTrack(def: TrackDefinition): BuiltTrack {
     spawnSlots,
     boostPads,
     gutterZones,
+    tunnelZones,
   };
 }

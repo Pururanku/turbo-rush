@@ -24,6 +24,12 @@ import { useAppStore } from './stores/useAppStore';
 
 export function App() {
   const screen = useAppStore((s) => s.screen);
+  const raceMode = useAppStore((s) => s.raceMode);
+  const activeTrackId = useAppStore((s) => s.activeTrackId);
+  const soloTrackId = useAppStore((s) => s.soloTrackId);
+  const raceResults = useAppStore((s) => s.raceResults);
+  const lastReplay = useAppStore((s) => s.lastReplay);
+  const playerId = useAppStore((s) => s.playerId);
   const setConnectionStatus = useAppStore((s) => s.setConnectionStatus);
   const setReconnecting = useAppStore((s) => s.setReconnecting);
   const setNetMetrics = useAppStore((s) => s.setNetMetrics);
@@ -92,6 +98,7 @@ export function App() {
       clockSync.stop();
       if (useAppStore.getState().room) {
         setReconnecting(true);
+        soundEngine.playConnectionAlert();
       }
     };
 
@@ -133,6 +140,7 @@ export function App() {
 
     const onHostMigrated = (payload: HostMigratedPayload) => {
       setSystemNotice(`Host transferred to ${payload.newHostNickname}`);
+      soundEngine.playConnectionAlert();
       window.setTimeout(() => setSystemNotice(null), 4000);
     };
 
@@ -175,6 +183,28 @@ export function App() {
     pushChatMessage,
     setSystemNotice,
   ]);
+
+  // Adaptive Japanese Racing Soundtrack context transitions (smooth crossfades between screens)
+  useEffect(() => {
+    if (screen === 'garage') {
+      soundEngine.setMusicContext('garage');
+    } else if (screen === 'lobby') {
+      soundEngine.setMusicContext('lobby');
+    } else if (screen === 'race') {
+      const tid = raceMode === 'multiplayer' ? activeTrackId : soloTrackId;
+      soundEngine.setRaceMusicForTrack(tid);
+    } else if (screen === 'replay') {
+      soundEngine.setRaceMusicForTrack(lastReplay?.trackId ?? soloTrackId);
+    } else if (screen === 'results') {
+      const myEntry = raceResults?.entries.find(
+        (e) => e.playerId === playerId || (raceMode === 'solo' && e.playerId === 'local'),
+      );
+      const isVictory = Boolean(myEntry && myEntry.status === 'finished' && myEntry.place <= 1);
+      soundEngine.setMusicContext(isVictory ? 'results-victory' : 'results-finish');
+    } else {
+      soundEngine.setMusicContext('menu');
+    }
+  }, [screen, raceMode, activeTrackId, soloTrackId, raceResults, lastReplay, playerId]);
 
   switch (screen) {
     case 'menu':

@@ -82,6 +82,20 @@ test.describe('Single-Port Production Hosting (Codespaces / LAN Verification)', 
     expect(manifest.vehicles.length).toBe(7);
     expect(manifest.textures.length).toBeGreaterThanOrEqual(25);
 
+    // Verify compressed Ogg Opus studio audio assets & audio manifest serve cleanly on single port
+    const audioManifestRes = await fetch(`${PROD_URL}/assets/audio/manifest.json`);
+    expect(audioManifestRes.status).toBe(200);
+    const audioManifest = (await audioManifestRes.json()) as { totalFiles: number };
+    expect(audioManifest.totalFiles).toBeGreaterThanOrEqual(80);
+
+    const musicRes = await fetch(`${PROD_URL}/assets/audio/music/race_midnight_rush.ogg`);
+    expect(musicRes.status).toBe(200);
+    expect((await musicRes.arrayBuffer()).byteLength).toBeGreaterThan(200_000);
+
+    const engineRes = await fetch(`${PROD_URL}/assets/audio/engines/hachiro/mid.ogg`);
+    expect(engineRes.status).toBe(200);
+    expect((await engineRes.arrayBuffer()).byteLength).toBeGreaterThan(10_000);
+
     const ctxA = await browser.newContext();
     const ctxB = await browser.newContext();
     const pageA = await ctxA.newPage();

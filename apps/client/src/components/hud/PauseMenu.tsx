@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { HANDLING_MODES, type HandlingMode } from '@turbo-rush/shared';
+import { AudioSettingsPanel } from '../AudioSettingsPanel';
 import { Button } from '../Button';
 import { ControlsTable } from '../ControlsTable';
 import { Panel } from '../Panel';
@@ -254,82 +255,8 @@ export function PauseMenu({
           )}
 
           {activeTab === 'audio' && (
-            <div className="space-y-3" data-testid="pause-panel-audio">
-              <div className="font-semibold uppercase tracking-wider text-[#E9AA54]">
-                Audio Channels &amp; Mix
-              </div>
-              <label className="flex items-center justify-between gap-3 rounded-sm bg-[#F4F0E8]/5 px-3 py-2">
-                <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={s.musicEnabled}
-                    onChange={(e) => s.updateSettings({ musicEnabled: e.target.checked })}
-                  />
-                  Eurobeat Synth Music
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={s.musicVolume}
-                  onChange={(e) => s.updateSettings({ musicVolume: Number(e.target.value) })}
-                />
-              </label>
-              <label className="flex items-center justify-between gap-3 rounded-sm bg-[#F4F0E8]/5 px-3 py-2">
-                <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={s.engineEnabled}
-                    onChange={(e) => s.updateSettings({ engineEnabled: e.target.checked })}
-                  />
-                  Engine &amp; Exhaust Synth
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={s.engineVolume}
-                  onChange={(e) => s.updateSettings({ engineVolume: Number(e.target.value) })}
-                />
-              </label>
-              <label className="flex items-center justify-between gap-3 rounded-sm bg-[#F4F0E8]/5 px-3 py-2">
-                <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={s.sfxEnabled}
-                    onChange={(e) => s.updateSettings({ sfxEnabled: e.target.checked })}
-                  />
-                  Tire Squeal, Gutter &amp; SFX
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={s.sfxVolume}
-                  onChange={(e) => s.updateSettings({ sfxVolume: Number(e.target.value) })}
-                />
-              </label>
-              <label className="flex items-center justify-between gap-3 rounded-sm bg-[#F4F0E8]/5 px-3 py-2">
-                <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={s.ambientEnabled}
-                    onChange={(e) => s.updateSettings({ ambientEnabled: e.target.checked })}
-                  />
-                  Rain &amp; Wind Ambience
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={s.ambientVolume}
-                  onChange={(e) => s.updateSettings({ ambientVolume: Number(e.target.value) })}
-                />
-              </label>
+            <div data-testid="pause-panel-audio">
+              <AudioSettingsPanel compact />
             </div>
           )}
 

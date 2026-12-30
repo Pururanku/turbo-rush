@@ -6,8 +6,10 @@ import {
   type TimeOfDay,
   type WeatherType,
 } from '@turbo-rush/shared';
+import { AudioSettingsPanel } from '../components/AudioSettingsPanel';
 import { Button } from '../components/Button';
 import { Panel } from '../components/Panel';
+import { soundEngine } from '../game/systems/audio';
 import { useAppStore } from '../stores/useAppStore';
 import {
   useSettingsStore,
@@ -20,13 +22,20 @@ export function SettingsPage() {
   const s = useSettingsStore();
 
   return (
-    <div className="flex h-full w-full items-center justify-center overflow-y-auto bg-[#15171B] p-6">
-      <Panel className="touge-accent-bar w-full max-w-2xl space-y-5">
+    <div className="flex h-full w-full items-start justify-center overflow-y-auto bg-[#15171B] p-5">
+      <Panel className="touge-accent-bar my-auto w-full max-w-3xl space-y-4">
         <div className="flex items-center justify-between">
           <h1 className="font-display text-3xl font-black italic text-[#F4F0E8]">
             SETTINGS
           </h1>
-          <Button variant="ghost" size="sm" onClick={() => setScreen('menu')}>
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              soundEngine.playMenuSelect();
+              setScreen('menu');
+            }}
+          >
             Back
           </Button>
         </div>
@@ -349,80 +358,8 @@ export function SettingsPage() {
               </label>
             </div>
 
-            <div className="space-y-2.5 border-t border-[#F4F0E8]/12 pt-3 text-xs">
-              <div className="font-semibold uppercase tracking-wider text-[#E9AA54]">Audio</div>
-              <label className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={s.musicEnabled}
-                    onChange={(e) => s.updateSettings({ musicEnabled: e.target.checked })}
-                  />
-                  Eurobeat Synth
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={s.musicVolume}
-                  onChange={(e) => s.updateSettings({ musicVolume: Number(e.target.value) })}
-                />
-              </label>
-              <label className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={s.engineEnabled}
-                    onChange={(e) => s.updateSettings({ engineEnabled: e.target.checked })}
-                  />
-                  Engine &amp; Exhaust
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={s.engineVolume}
-                  onChange={(e) => s.updateSettings({ engineVolume: Number(e.target.value) })}
-                />
-              </label>
-              <label className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={s.sfxEnabled}
-                    onChange={(e) => s.updateSettings({ sfxEnabled: e.target.checked })}
-                  />
-                  Tires &amp; SFX
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={s.sfxVolume}
-                  onChange={(e) => s.updateSettings({ sfxVolume: Number(e.target.value) })}
-                />
-              </label>
-              <label className="flex items-center justify-between gap-3">
-                <span className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    checked={s.ambientEnabled}
-                    onChange={(e) => s.updateSettings({ ambientEnabled: e.target.checked })}
-                  />
-                  Rain &amp; Wind Ambience
-                </span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={s.ambientVolume}
-                  onChange={(e) => s.updateSettings({ ambientVolume: Number(e.target.value) })}
-                />
-              </label>
+            <div className="border-t border-[#F4F0E8]/12 pt-3">
+              <AudioSettingsPanel />
             </div>
           </div>
         </div>

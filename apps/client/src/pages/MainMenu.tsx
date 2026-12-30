@@ -17,6 +17,7 @@ export function MainMenu() {
 
   const startSolo = (trackOverride?: TrackId) => {
     soundEngine.unlock();
+    soundEngine.playMenuConfirm();
     if (trackOverride) setSoloTrackId(trackOverride);
     setRaceMode('solo');
     setScreen('race');
@@ -38,6 +39,7 @@ export function MainMenu() {
             size="lg"
             onClick={() => {
               soundEngine.unlock();
+              soundEngine.playMenuConfirm();
               setScreen('multiplayer');
             }}
             data-testid="menu-multiplayer"
@@ -62,7 +64,11 @@ export function MainMenu() {
                   key={t.id}
                   type="button"
                   data-testid={`solo-mode-${t.format}`}
-                  onClick={() => setSoloTrackId(t.id)}
+                  onClick={() => {
+                    soundEngine.unlock();
+                    soundEngine.playMenuSelect();
+                    setSoloTrackId(t.id);
+                  }}
                   className={`font-display cursor-pointer rounded-sm border py-1.5 text-[10px] font-bold uppercase transition-all ${
                     soloTrackId === t.id
                       ? 'border-[#D92C32] bg-[#D92C32] text-[#F4F0E8]'
@@ -85,16 +91,45 @@ export function MainMenu() {
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <Button variant="ghost" onClick={() => setScreen('garage')} data-testid="menu-garage">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playMenuConfirm();
+                setScreen('garage');
+              }}
+              data-testid="menu-garage"
+            >
               Garage
             </Button>
-            <Button variant="ghost" onClick={() => setScreen('how-to-play')}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playMenuSelect();
+                setScreen('how-to-play');
+              }}
+            >
               How to Play
             </Button>
-            <Button variant="ghost" onClick={() => setScreen('settings')}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playMenuSelect();
+                setScreen('settings');
+              }}
+            >
               Settings
             </Button>
-            <Button variant="ghost" onClick={() => setScreen('credits')}>
+            <Button
+              variant="ghost"
+              onClick={() => {
+                soundEngine.unlock();
+                soundEngine.playMenuSelect();
+                setScreen('credits');
+              }}
+            >
               Credits
             </Button>
           </div>

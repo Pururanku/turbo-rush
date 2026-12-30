@@ -1,5 +1,5 @@
 import { clamp, lerp, wrapIndex } from '../utilities/math';
-import type { BoostPad, BuiltTrack, GutterZone, TrackSample } from './buildTrack';
+import type { BoostPad, BuiltTrack, GutterZone, TrackSample, TunnelZone } from './buildTrack';
 
 export interface NearestSampleResult {
   index: number;
@@ -239,6 +239,34 @@ export function findActiveGutterZone(
     }
   }
   return null;
+}
+
+/**
+ * Returns a smooth 0..1 acoustic & visual tunnel enclosure factor at `sampleIndex`,
+ * ramping smoothly across ~6 track samples (~14 m) at entry & exit portals.
+ */
+export function computeTunnelFactor(track: BuiltTrack, sampleIndex: number): number {
+  const zones: readonly TunnelZone[] = track.tunnelZones ?? [];
+  const blendSamples = 6;
+  let best = 0;
+  for (const tz of zones) {
+    if (
+      sampleIndex >= tz.startSampleIndex - blendSamples &&
+      sampleIndex <= tz.endSampleIndex + blendSamples
+    ) {
+      let factor = 1;
+      if (sampleIndex < tz.startSampleIndex) {
+        factor = 1 - (tz.startSampleIndex - sampleIndex) / blendSamples;
+      } else if (sampleIndex > tz.endSampleIndex) {
+        factor = 1 - (sampleIndex - tz.endSampleIndex) / blendSamples;
+      }
+      // Smoothstep easing for zero abrupt reverb jumps
+      const s = clamp(factor, 0, 1);
+      const eased = s * s * (3 - 2 * s);
+      if (eased > best) best = eased;
+    }
+  }
+  return best;
 }
 
 export function distanceToNextGate(

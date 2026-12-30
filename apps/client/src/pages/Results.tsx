@@ -3,6 +3,7 @@ import { Button } from '../components/Button';
 import { Panel } from '../components/Panel';
 import { VotePanel } from '../components/VotePanel';
 import { getSocket } from '../game/networking/socket';
+import { soundEngine } from '../game/systems/audio';
 import { useAppStore } from '../stores/useAppStore';
 
 export function Results() {
@@ -17,6 +18,7 @@ export function Results() {
   const setLastError = useAppStore((s) => s.setLastError);
 
   const handleRematch = () => {
+    soundEngine.playMenuConfirm();
     if (raceMode === 'solo') {
       setRaceResults(null);
       setScreen('race');
@@ -34,6 +36,7 @@ export function Results() {
   };
 
   const handleReturn = () => {
+    soundEngine.playMenuSelect();
     if (raceMode === 'solo') {
       setRaceResults(null);
       setScreen('menu');
