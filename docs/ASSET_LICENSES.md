@@ -10,23 +10,23 @@ Machine-readable catalog: [`apps/client/public/assets/manifest.json`](../apps/cl
 
 All 7 vehicles (each with a full-detail **Near LOD** `.glb` and lightweight **Distant LOD** `_lod.glb`) are **100% original project-authored parametric sculpted 3D meshes** compiled directly by [`scripts/build-vehicle-glbs.mjs`](../scripts/build-vehicle-glbs.mjs) under the repository's **[MIT License](../LICENSE)**.
 
-Each `.glb` exposes a normalized automotive rig hierarchy (`Chassis`, `Chassis_Paint`, `Glass_Tinted`, `Headlights`, `BrakeLights`, `ReverseLights`, `Interior`, `SteeringWheel`, `Spoiler_Stock`/`GT`/`Ducktail`, `Vinyl_*`, `Steer_FL/FR`, `Brake_FL/FR/RL/RR`, `Wheel_FL/FR/RL/RR` with 4 selectable alloy rim geometries) verified by automated `GLTFLoader` unit tests (`apps/client/test/vehicleAssets.test.ts`).
+Each `.glb` (v3.0 multi-zone & 8-wheel edition) exposes a normalized automotive rig hierarchy (`Chassis`, `Chassis_Paint`, `Zone_Roof`, `Zone_Hood`, `Zone_FrontBumper`, `Zone_RearBumper`, `Zone_SideSkirts`, `Mirrors_Stock`, `Splitter_Stock`, `Diffuser_Stock`, `Exhaust_Stock`, `Plate_Front`, `Plate_Rear`, `Glass_Tinted`, `Headlights`, `BrakeLights`, `ReverseLights`, `Interior`, `SteeringWheel`, `Spoiler_Stock`/`GT`/`Ducktail`, `Vinyl_*`, `Steer_FL/FR`, `Brake_FL/FR/RL/RR`, `Wheel_FL/FR/RL/RR` with all **8 selectable sculpted alloy rim designs** plus separate `Mat_RimLip` and `Mat_RimCap` material slots) verified by automated `GLTFLoader` unit tests (`apps/client/test/vehicleAssets.test.ts`).
 
 | Vehicle ID | Archetype | Hero GLB | Hero Triangles | Hero Size | Distant LOD GLB | LOD Triangles | LOD Size | License |
 |---|---|---|---:|---:|---|---:|---:|---|
-| `hachiro` | 1980s wedge fastback touge coupe (pop-up lights) | `public/assets/models/vehicles/hachiro.glb` | 16,392 | 711.5 KB | `hachiro_lod.glb` | 7,848 | 372.9 KB | MIT (Original) |
-| `kage` | 1990s low-slung turbocharged drift coupe | `public/assets/models/vehicles/kage.glb` | 17,604 | 751.6 KB | `kage_lod.glb` | 9,056 | 412.8 KB | MIT (Original) |
-| `raijin` | Wide-body GT coupe (quad LED tail rings) | `public/assets/models/vehicles/raijin.glb` | 20,420 | 843.4 KB | `raijin_lod.glb` | 11,872 | 504.7 KB | MIT (Original) |
-| `kitsune` | Curved rotary teardrop fastback coupe | `public/assets/models/vehicles/kitsune.glb` | 16,496 | 717.5 KB | `kitsune_lod.glb` | 7,940 | 378.4 KB | MIT (Original) |
-| `hayate` | 4-door AWD rally turbo sedan (hood scoop, fogs) | `public/assets/models/vehicles/hayate.glb` | 17,908 | 769.7 KB | `hayate_lod.glb` | 9,360 | 430.8 KB | MIT (Original) |
-| `shiden` | Long-nose wide-hipped twin-turbo GT coupe | `public/assets/models/vehicles/shiden.glb` | 20,652 | 857.9 KB | `shiden_lod.glb` | 12,104 | 519.2 KB | MIT (Original) |
-| `enso` | Compact open-top roadster (chrome roll hoops) | `public/assets/models/vehicles/enso.glb` | 16,760 | 725.0 KB | `enso_lod.glb` | 9,392 | 438.1 KB | MIT (Original) |
+| `hachiro` | 1980s wedge fastback touge coupe (pop-up lights) | `public/assets/models/vehicles/hachiro.glb` | 21,248 | 975.9 KB | `hachiro_lod.glb` | 8,928 | 480.9 KB | MIT (Original) |
+| `kage` | 1990s low-slung turbocharged drift coupe | `public/assets/models/vehicles/kage.glb` | 22,460 | 1,016.1 KB | `kage_lod.glb` | 10,136 | 521.0 KB | MIT (Original) |
+| `raijin` | Wide-body GT coupe (quad LED tail rings) | `public/assets/models/vehicles/raijin.glb` | 25,276 | 1,108.0 KB | `raijin_lod.glb` | 12,952 | 613.1 KB | MIT (Original) |
+| `kitsune` | Curved rotary teardrop fastback coupe | `public/assets/models/vehicles/kitsune.glb` | 21,352 | 982.1 KB | `kitsune_lod.glb` | 9,020 | 486.7 KB | MIT (Original) |
+| `hayate` | 4-door AWD rally turbo sedan (hood scoop, fogs) | `public/assets/models/vehicles/hayate.glb` | 22,764 | 1,034.1 KB | `hayate_lod.glb` | 10,440 | 539.0 KB | MIT (Original) |
+| `shiden` | Long-nose wide-hipped twin-turbo GT coupe | `public/assets/models/vehicles/shiden.glb` | 25,508 | 1,122.5 KB | `shiden_lod.glb` | 13,184 | 627.6 KB | MIT (Original) |
+| `enso` | Compact open-top roadster (chrome roll hoops) | `public/assets/models/vehicles/enso.glb` | 21,616 | 988.8 KB | `enso_lod.glb` | 10,472 | 545.5 KB | MIT (Original) |
 
 ### Why Original Parametric GLBs Were Authored Instead of Branded Third-Party Rips
 Real-world branded JDM production cars carry strict manufacturer trade-dress and trademark restrictions and are rarely available under true CC0 / public domain licenses. Authoring an in-repo parametric double-curved automotive `.glb` compiler guarantees:
 - **100% original fictional designs** with zero trademark or copyright risk.
 - **Exact wheelbase, track width, and ground-contact (`minY ≈ 0.002 m`) alignment** with the authoritative multiplayer physics in `packages/shared`.
-- **Full runtime customization support** (4 alloy wheel geometries, 4 spoiler configurations, 4 conformal vinyl liveries, animated pop-up lights, spinning wheels, steering knuckles, stationary brake rotors/calipers, and clearcoat metallic paint).
+- **Full runtime customization support** (8 alloy wheel geometries, multi-zone independent body panels, 7 spoiler configurations, 6 body kits + curved lofted aero parts, 5 hoods, 6 exhaust systems, conformal vinyl liveries + 6-layer fictional decals, dynamic Japanese vanity plates, animated pop-up lights, spinning wheels & sidewall lettering, steering knuckles, stationary brake rotors/calipers, and 8 physically based automotive paint finishes including Midnight Sapphire Metallic).
 
 Teams wishing to replace any vehicle later with an externally commissioned or CC-BY artist `.glb` can drop the normalized `.glb` into `apps/client/public/assets/models/vehicles/<id>.glb` matching the named rig hierarchy documented above and append attribution to this file.
 
@@ -48,6 +48,7 @@ All 31 PBR textures in `apps/client/public/assets/textures/` (total ~9.37 MB unc
 | Japanese Sugi Cedar Bark | `bark_albedo.png`, `bark_normal.png` | 512×512 | Albedo, Normal | MIT (Original) |
 | Botanical Japanese Foliage Atlases | `foliage_cedar.png`, `foliage_pine.png`, `foliage_maple.png`, `foliage_bamboo.png`, `foliage_fern.png` | 512×512 RGBA | Alpha-tested Color + Opacity | MIT (Original) |
 | Lighting, AO & Particle Sprites | `smoke_puff.png`, `headlight_projection.png`, `car_contact_shadow.png` | 256×256 – 512×512 RGBA | Soft radial smoke/spray, asymmetric low-beam pool, chassis contact AO | MIT (Original) |
+| Runtime Automotive Customization Maps | Procedural in-memory textures (`apps/client/src/game/vehicles/paintMaterials.ts`) | 256×256 – 512×256 | Micro-metallic paint flake normal map, anisotropic brushed-metal normal map, dynamic Japanese vanity license plates, spinning tire sidewall lettering, and original fictional motorsport/kanji decal layers (zero external URLs, zero copyrighted logos) | MIT (Original) |
 
 ---
 

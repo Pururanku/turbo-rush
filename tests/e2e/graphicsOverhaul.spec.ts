@@ -42,7 +42,7 @@ test('capture all 15 semi-realistic PBR visual screenshots and preset benchmarks
     await pageA.getByTestId('menu-garage').click();
     await expect(pageA.getByTestId('garage-screen')).toBeVisible();
     await pageA.getByTestId('garage-car-raijin').click();
-    await pageA.getByRole('button', { name: 'Select color #D92C32' }).click();
+    await pageA.getByTestId('paint-preset-midnight-sapphire').click();
     await pageA.waitForTimeout(2000);
     await pageA.screenshot({ path: path.join(SHOT_DIR, 'v2-05a-garage-single-raijin.png') });
 
@@ -158,7 +158,7 @@ test('capture all 15 semi-realistic PBR visual screenshots and preset benchmarks
     await expect(pageB.getByTestId('lobby-room-code')).toHaveText(roomCode);
 
     await pageB.getByRole('button', { name: /Kitsune/i }).click();
-    await pageB.getByRole('button', { name: 'Select color #E9AA54' }).click();
+    await pageB.getByTestId('swatch-sunburst-yellow').click();
     await pageA.getByTestId('laps-btn-1').click();
     await pageA.getByTestId('ready-btn').click();
     await pageB.getByTestId('ready-btn').click();

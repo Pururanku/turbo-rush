@@ -11,19 +11,24 @@ import {
   MeshStandardMaterial,
   MeshToonMaterial,
   Object3D,
+  RingGeometry,
   SRGBColorSpace,
   Vector2,
   type Group,
   type SpotLight,
 } from 'three';
-import type {
-  CarState,
-  HeadlightTint,
-  SpoilerStyle,
-  TimeOfDay,
-  VehicleId,
-  VinylStyle,
-  WheelStyle,
+import {
+  sanitizeCustomization,
+  type CarState,
+  type HeadlightStyle,
+  type HeadlightTint,
+  type SpoilerStyle,
+  type TimeOfDay,
+  type VehicleCustomization,
+  type VehicleId,
+  type VinylStyle,
+  type WheelDesign,
+  type WheelStyle,
 } from '@turbo-rush/shared';
 import {
   getCarContactShadowTexture,
@@ -34,7 +39,14 @@ import {
 import { useVehicleGlb } from '../assets/vehicleAssets';
 import { getOutlineMaterial, getToonGradient4 } from '../rendering/toonMaterials';
 import { useSettingsStore, type RenderStyle } from '../../stores/useSettingsStore';
+import { AftermarketParts } from './AftermarketParts';
 import { SCULPTED_CAR_SPECS, getCarBodyGeometry, getCarCabinGeometry } from './carBuilder';
+import {
+  applyWheelFinishMaterial,
+  applyZonePaintMaterial,
+  createLicensePlateTexture,
+  getTireSidewallTexture,
+} from './paintMaterials';
 
 export interface CarVisualProps {
   vehicleId: VehicleId;
@@ -43,6 +55,7 @@ export interface CarVisualProps {
   wheelStyle?: WheelStyle;
   spoilerStyle?: SpoilerStyle;
   headlightTint?: HeadlightTint;
+  customization?: VehicleCustomization;
   nickname?: string;
   showTag?: boolean;
   isLocal?: boolean;
@@ -59,26 +72,60 @@ export interface CarVisualProps {
   } | null;
 }
 
-const HEADLIGHT_COLORS: Record<HeadlightTint, string> = {
-  warm: '#FFF3D1',
-  xenon: '#D6ECFF',
+const HEADLIGHT_STYLE_COLORS: Record<HeadlightStyle, string> = {
+  halogen: '#FFF2CC',
+  'cool-white': '#E2F2FF',
+  projector: '#CBE8FF',
+  'led-drl': '#ECF8FF',
   'amber-fog': '#FBBF24',
 };
 
 const WHEEL_SUFFIXES = ['FL', 'FR', 'RL', 'RR'] as const;
 
+const WHEEL_NODE_PREFIX: Record<WheelDesign, string> = {
+  '5-spoke': 'Rim_5Spoke',
+  '6-spoke': 'Rim_6Spoke',
+  'multi-spoke': 'Rim_MultiSpoke',
+  mesh: 'Rim_Mesh',
+  'deep-dish': 'Rim_DeepDish',
+  forged: 'Rim_Forged',
+  'retro-jdm': 'Rim_RetroJdm',
+  'rally-gold': 'Rim_RallyGold',
+};
+
 interface BoundVehicleNodes {
   chassis: Object3D | null;
   steerFL: Object3D | null;
   steerFR: Object3D | null;
+  axleRL: Object3D | null;
+  axleRR: Object3D | null;
   wheels: (Object3D | null)[];
   popUpL: Object3D | null;
   popUpR: Object3D | null;
   steeringWheel: Object3D | null;
   paintMat: MeshPhysicalMaterial | MeshToonMaterial;
+  roofMat: MeshPhysicalMaterial | MeshToonMaterial;
+  hoodMat: MeshPhysicalMaterial | MeshToonMaterial;
+  frontBumperMat: MeshPhysicalMaterial | MeshToonMaterial;
+  rearBumperMat: MeshPhysicalMaterial | MeshToonMaterial;
+  sideSkirtMat: MeshPhysicalMaterial | MeshToonMaterial;
+  mirrorMat: MeshPhysicalMaterial | MeshToonMaterial;
+  spoilerMat: MeshPhysicalMaterial | MeshToonMaterial;
+  carbonMat: MeshPhysicalMaterial;
+  darkTrimMat: MeshStandardMaterial;
+  rimAlloyMat: MeshStandardMaterial;
+  rimLipMat: MeshStandardMaterial;
+  rimCapMat: MeshStandardMaterial;
+  caliperMat: MeshStandardMaterial;
+  interiorAccentMat: MeshStandardMaterial;
+  accentRedMat: MeshPhysicalMaterial;
+  accentAmberMat: MeshPhysicalMaterial;
+  plateMat: MeshStandardMaterial;
   brakeMat: MeshStandardMaterial;
   reverseMat: MeshStandardMaterial;
   headlightMat: MeshStandardMaterial;
+  sidewallMeshes: Mesh[];
+  sidewallMat: MeshStandardMaterial;
 }
 
 function DriverTagSprite({ nickname }: { nickname: string }) {
@@ -131,10 +178,10 @@ function FallbackCarMesh({
       <mesh geometry={bodyGeo} castShadow receiveShadow>
         <meshPhysicalMaterial
           color={color}
-          metalness={0.35}
-          roughness={0.26}
-          clearcoat={0.9}
-          clearcoatRoughness={0.12}
+          metalness={0.55}
+          roughness={0.24}
+          clearcoat={0.95}
+          clearcoatRoughness={0.1}
         />
       </mesh>
       <mesh geometry={cabinGeo} castShadow>
@@ -158,6 +205,7 @@ export function CarVisual({
   wheelStyle = '5-spoke',
   spoilerStyle = 'stock',
   headlightTint = 'warm',
+  customization,
   nickname,
   showTag = false,
   isLocal = false,
@@ -175,10 +223,26 @@ export function CarVisual({
   const showAnimeOutlines = outlinesEnabled ?? storeOutlines;
   const isAnime = renderStyle === 'classic-anime';
 
+  // Resolve full authoritative customization (falls back seamlessly for legacy callers)
+  const custom = useMemo(
+    () =>
+      customization ??
+      sanitizeCustomization(undefined, vehicleId, {
+        color,
+        vinyl,
+        wheelStyle,
+        spoilerStyle,
+        headlightTint,
+      }),
+    [customization, vehicleId, color, vinyl, wheelStyle, spoilerStyle, headlightTint],
+  );
+
   const spec = SCULPTED_CAR_SPECS[vehicleId];
   const halfL = spec.length / 2;
   const lightsOn = timeOfDay === 'midnight' || timeOfDay === 'twilight';
-  const activeHeadlightColor = lightsOn ? HEADLIGHT_COLORS[headlightTint] : '#8B929E';
+  const activeHeadlightColor = lightsOn
+    ? HEADLIGHT_STYLE_COLORS[custom.lighting.headlightStyle]
+    : '#8B929E';
 
   const { template: glbTemplate } = useVehicleGlb(vehicleId, useLod);
   const tirePbr = useMemo(() => getTirePbrSet(), []);
@@ -188,7 +252,7 @@ export function CarVisual({
   const gradient4 = useMemo(() => getToonGradient4(), []);
   const outlineMat = useMemo(() => getOutlineMaterial(), []);
 
-  // Clone the cached GLB template and bind physically based automotive materials per car instance
+  // Clone the cached GLB template and allocate INDEPENDENT per-car zone materials (zero cross-car pollution!)
   const { clonedScene, bound } = useMemo<{
     clonedScene: Group | null;
     bound: BoundVehicleNodes | null;
@@ -197,29 +261,38 @@ export function CarVisual({
 
     const clone = glbTemplate.clone(true) as Group;
 
-    // 1. Physically Based Automotive Materials (or Classic Anime preset override)
-    const paintMat = isAnime
-      ? new MeshToonMaterial({ color: new Color(color), gradientMap: gradient4 })
-      : new MeshPhysicalMaterial({
-          color: new Color(color),
-          metalness: 0.42,
-          roughness: 0.24,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.08,
-          reflectivity: 0.95,
-          envMapIntensity: 1.45,
-        });
+    const makePaintMat = () =>
+      isAnime
+        ? new MeshToonMaterial({ color: new Color(color), gradientMap: gradient4 })
+        : new MeshPhysicalMaterial({
+            color: new Color(color),
+            metalness: 0.45,
+            roughness: 0.24,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.1,
+            reflectivity: 0.96,
+            envMapIntensity: 1.5,
+          });
+
+    const paintMat = makePaintMat();
+    const roofMat = makePaintMat();
+    const hoodMat = makePaintMat();
+    const frontBumperMat = makePaintMat();
+    const rearBumperMat = makePaintMat();
+    const sideSkirtMat = makePaintMat();
+    const mirrorMat = makePaintMat();
+    const spoilerMat = makePaintMat();
 
     const carbonMat = new MeshPhysicalMaterial({
-      color: '#1E222A',
+      color: '#222730',
       map: carbonPbr.map,
       normalMap: carbonPbr.normalMap,
       normalScale: new Vector2(0.45, 0.45),
-      metalness: 0.22,
-      roughness: 0.34,
-      clearcoat: 0.72,
-      clearcoatRoughness: 0.18,
-      envMapIntensity: 1.15,
+      metalness: 0.24,
+      roughness: 0.3,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.14,
+      envMapIntensity: 1.25,
     });
 
     const darkTrimMat = new MeshStandardMaterial({
@@ -243,7 +316,7 @@ export function CarVisual({
       clearcoat: 1.0,
       clearcoatRoughness: 0.04,
       transparent: true,
-      opacity: 0.62,
+      opacity: 0.56,
       depthWrite: false,
       side: DoubleSide,
       envMapIntensity: 1.85,
@@ -303,9 +376,9 @@ export function CarVisual({
     });
 
     const interiorAccentMat = new MeshStandardMaterial({
-      color: '#991B1B',
+      color: '#C51D34',
       metalness: 0.08,
-      roughness: 0.72,
+      roughness: 0.7,
     });
 
     const tireMat = new MeshStandardMaterial({
@@ -320,16 +393,23 @@ export function CarVisual({
 
     const rimAlloyMat = new MeshStandardMaterial({
       color: '#D8DEE6',
-      metalness: 0.9,
+      metalness: 0.88,
       roughness: 0.2,
       envMapIntensity: 1.5,
     });
 
-    const rimGoldMat = new MeshStandardMaterial({
-      color: '#E6B34A',
-      metalness: 0.86,
-      roughness: 0.22,
-      envMapIntensity: 1.45,
+    const rimLipMat = new MeshStandardMaterial({
+      color: '#E2E8F0',
+      metalness: 0.94,
+      roughness: 0.14,
+      envMapIntensity: 1.65,
+    });
+
+    const rimCapMat = new MeshStandardMaterial({
+      color: '#181B22',
+      metalness: 0.55,
+      roughness: 0.28,
+      envMapIntensity: 1.2,
     });
 
     const rotorMat = new MeshStandardMaterial({
@@ -337,6 +417,13 @@ export function CarVisual({
       metalness: 0.85,
       roughness: 0.34,
       envMapIntensity: 1.15,
+    });
+
+    const caliperMat = new MeshStandardMaterial({
+      color: '#C51D34',
+      metalness: 0.58,
+      roughness: 0.26,
+      envMapIntensity: 1.25,
     });
 
     const accentRedMat = new MeshPhysicalMaterial({
@@ -356,13 +443,30 @@ export function CarVisual({
     });
 
     const plateMat = new MeshStandardMaterial({
-      color: '#F1EDE2',
-      metalness: 0.12,
-      roughness: 0.42,
+      color: '#F3F1E8',
+      metalness: 0.14,
+      roughness: 0.36,
+    });
+
+    const sidewallMat = new MeshStandardMaterial({
+      color: '#FFFFFF',
+      transparent: true,
+      roughness: 0.82,
+      metalness: 0.04,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
     });
 
     const byName: Record<string, MeshStandardMaterial | MeshPhysicalMaterial | MeshToonMaterial> = {
       Mat_Paint: paintMat,
+      Mat_ZoneRoof: roofMat,
+      Mat_ZoneHood: hoodMat,
+      Mat_ZoneFrontBumper: frontBumperMat,
+      Mat_ZoneRearBumper: rearBumperMat,
+      Mat_ZoneSideSkirts: sideSkirtMat,
+      Mat_ZoneMirrors: mirrorMat,
+      Mat_ZoneSpoiler: spoilerMat,
       Mat_Carbon: carbonMat,
       Mat_DarkTrim: darkTrimMat,
       Mat_Chrome: chromeMat,
@@ -379,17 +483,20 @@ export function CarVisual({
       Mat_AccentAmber: accentAmberMat,
       Mat_Tire: tireMat,
       Mat_RimAlloy: rimAlloyMat,
-      Mat_RimGold: rimGoldMat,
+      Mat_RimGold: rimAlloyMat,
+      Mat_RimLip: rimLipMat,
+      Mat_RimCap: rimCapMat,
       Mat_BrakeRotor: rotorMat,
+      Mat_Caliper: caliperMat,
     };
 
     const outlineMeshes: Mesh[] = [];
 
     clone.traverse((obj) => {
       if (!(obj instanceof Mesh)) return;
-      // Only outer silhouette meshes cast shadows (cuts shadow-map vertex work ~65% with identical shadows!)
       obj.castShadow =
         obj.name === 'Chassis_Paint' ||
+        obj.name.startsWith('Zone_') ||
         obj.name.startsWith('Spoiler_') ||
         obj.name.startsWith('Tire_');
       obj.receiveShadow = true;
@@ -397,20 +504,12 @@ export function CarVisual({
       const matName = origMat?.name ?? '';
       if (matName && byName[matName]) {
         obj.material = byName[matName];
-      } else if (matName === 'Mat_Caliper') {
-        const origColor = (origMat as MeshStandardMaterial)?.color ?? new Color('#D92C32');
-        obj.material = new MeshStandardMaterial({
-          color: origColor.clone(),
-          metalness: 0.55,
-          roughness: 0.28,
-        });
       }
       if (isAnime && showAnimeOutlines && obj.name === 'Chassis_Paint') {
         outlineMeshes.push(obj);
       }
     });
 
-    // Optional Classic Anime inverted-hull subtle ink outline (ONLY when classic-anime mode active!)
     for (const src of outlineMeshes) {
       const outline = new Mesh(src.geometry, outlineMat);
       outline.scale.set(1.018, 1.022, 1.012);
@@ -419,26 +518,65 @@ export function CarVisual({
       src.parent?.add(outline);
     }
 
+    // Attach lightweight spinning tire sidewall lettering rings directly inside each Wheel_FL..RR node
+    const wheels = WHEEL_SUFFIXES.map((s) => clone.getObjectByName(`Wheel_${s}`) ?? null);
+    const sidewallMeshes: Mesh[] = [];
+    if (!useLod) {
+      const ringGeo = new RingGeometry(spec.wheelRadius * 0.69, spec.wheelRadius * 0.96, 28);
+      const hw = spec.wheelWidth * 0.5;
+      wheels.forEach((wNode, idx) => {
+        if (!wNode) return;
+        const sideSign = idx === 0 || idx === 2 ? 1 : -1; // FL, RL = +X; FR, RR = -X
+        const ring = new Mesh(ringGeo, sidewallMat);
+        ring.position.set(sideSign * (hw * 1.036), 0, 0);
+        ring.rotation.y = sideSign > 0 ? Math.PI / 2 : -Math.PI / 2;
+        ring.visible = false;
+        ring.renderOrder = 2;
+        wNode.add(ring);
+        sidewallMeshes.push(ring);
+      });
+    }
+
     const nodes: BoundVehicleNodes = {
       chassis: clone.getObjectByName('Chassis') ?? null,
       steerFL: clone.getObjectByName('Steer_FL') ?? null,
       steerFR: clone.getObjectByName('Steer_FR') ?? null,
-      wheels: WHEEL_SUFFIXES.map((s) => clone.getObjectByName(`Wheel_${s}`) ?? null),
+      axleRL: clone.getObjectByName('Axle_RL') ?? null,
+      axleRR: clone.getObjectByName('Axle_RR') ?? null,
+      wheels,
       popUpL: clone.getObjectByName('PopUp_L') ?? null,
       popUpR: clone.getObjectByName('PopUp_R') ?? null,
       steeringWheel: clone.getObjectByName('SteeringWheel') ?? null,
       paintMat,
+      roofMat,
+      hoodMat,
+      frontBumperMat,
+      rearBumperMat,
+      sideSkirtMat,
+      mirrorMat,
+      spoilerMat,
+      carbonMat,
+      darkTrimMat,
+      rimAlloyMat,
+      rimLipMat,
+      rimCapMat,
+      caliperMat,
+      interiorAccentMat,
+      accentRedMat,
+      accentAmberMat,
+      plateMat,
       brakeMat,
       reverseMat,
       headlightMat,
+      sidewallMeshes,
+      sidewallMat,
     };
 
     return { clonedScene: clone, bound: nodes };
-    // Rebuild cloned instance only when vehicle model, LOD, or major render style changes
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [glbTemplate, isAnime, showAnimeOutlines, tirePbr, carbonPbr, gradient4, outlineMat]);
+  }, [glbTemplate, isAnime, showAnimeOutlines, tirePbr, carbonPbr, gradient4, outlineMat, useLod]);
 
-  // Dispose per-instance cloned materials on unmount / swap
+  // Dispose per-instance cloned materials & sidewall ring geometry on unmount / swap
   useEffect(() => {
     return () => {
       if (!clonedScene) return;
@@ -449,52 +587,166 @@ export function CarVisual({
         }
       });
       mats.forEach((m) => m.dispose());
+      if (bound && bound.sidewallMeshes.length > 0) {
+        bound.sidewallMeshes[0].geometry.dispose();
+      }
     };
-  }, [clonedScene, outlineMat]);
+  }, [clonedScene, bound, outlineMat]);
 
-  // Apply live customization (paint color, vinyl livery, spoiler, wheel style, headlight tint) cleanly without rebuilding geometry!
+  // Dynamic vanity license plate CanvasTexture (disposed cleanly when plateText/team changes!)
+  const plateTex = useMemo(
+    () =>
+      createLicensePlateTexture(
+        custom.personalization.plateText,
+        custom.personalization.teamName,
+        custom.personalization.teamEmblem,
+      ),
+    [
+      custom.personalization.plateText,
+      custom.personalization.teamName,
+      custom.personalization.teamEmblem,
+    ],
+  );
+  useEffect(() => () => plateTex?.dispose(), [plateTex]);
+
+  // Apply ALL live customization options cleanly without rebuilding GLB geometry!
   useEffect(() => {
     if (!clonedScene || !bound) return;
 
-    bound.paintMat.color.set(color);
+    const { paint, wheels, spoiler, bodyKit, hood, lighting, livery, stance, exhaust, interior } =
+      custom;
+
+    // 1. Multi-Zone Paint & Realistic Automotive Finishes
+    const applyZone = (
+      mat: MeshPhysicalMaterial | MeshToonMaterial,
+      zoneVal: string,
+    ) => {
+      if (mat instanceof MeshPhysicalMaterial) {
+        applyZonePaintMaterial(mat, paint, zoneVal, carbonPbr);
+      } else {
+        mat.color.set(
+          zoneVal === 'carbon' ? '#232830' : zoneVal === 'match' ? paint.primaryColor : zoneVal,
+        );
+      }
+    };
+
+    const effectiveHoodZone = hood === 'carbon' ? 'carbon' : paint.zones.hood;
+    const effectiveSpoilerZone =
+      spoiler === 'gt-wing' && paint.zones.spoiler === 'match' ? 'carbon' : paint.zones.spoiler;
+
+    applyZone(bound.paintMat, 'match');
+    applyZone(bound.roofMat, paint.zones.roof);
+    applyZone(bound.hoodMat, effectiveHoodZone);
+    applyZone(bound.frontBumperMat, paint.zones.frontBumper);
+    applyZone(bound.rearBumperMat, paint.zones.rearBumper);
+    applyZone(bound.sideSkirtMat, paint.zones.sideSkirts);
+    applyZone(bound.mirrorMat, paint.zones.mirrors);
+    applyZone(bound.spoilerMat, effectiveSpoilerZone);
+
+    // 2. Wheel Finishes, Rim Lip, Center Cap, Brake Calipers & Tire Sidewall Lettering
+    applyWheelFinishMaterial(bound.rimAlloyMat, wheels.finish, wheels.color);
+    bound.rimLipMat.color.set(wheels.lipColor);
+    bound.rimCapMat.color.set(wheels.centerCapColor);
+    bound.caliperMat.color.set(wheels.caliperColor);
+    bound.interiorAccentMat.color.set(interior.trimColor);
+    bound.accentRedMat.color.set(livery.primaryColor);
+    bound.accentAmberMat.color.set(livery.secondaryColor);
+
+    const sideTex = getTireSidewallTexture(wheels.tireLettering);
+    bound.sidewallMat.map = sideTex;
+    bound.sidewallMat.needsUpdate = true;
+    for (const m of bound.sidewallMeshes) {
+      m.visible = Boolean(sideTex);
+    }
+
+    // 3. Dynamic License Plate Texture
+    if (plateTex) {
+      bound.plateMat.map = plateTex;
+      bound.plateMat.color.set('#FFFFFF');
+      bound.plateMat.needsUpdate = true;
+    }
+
+    // 4. Lighting (Headlight & Taillight Lens Styling)
     bound.headlightMat.color.set(activeHeadlightColor);
     bound.headlightMat.emissive.set(activeHeadlightColor);
     bound.headlightMat.emissiveIntensity = lightsOn ? 3.2 : 0.15;
 
-    const effectiveSpoiler: SpoilerStyle =
-      spoilerStyle === 'stock'
-        ? spec.hasGtWing
-          ? 'gt-wing'
-          : 'stock'
-        : spoilerStyle;
+    if (lighting.taillightStyle === 'smoked') {
+      bound.brakeMat.color.set('#5C1116');
+      bound.brakeMat.emissive.set('#A8141C');
+    } else if (lighting.taillightStyle === 'clear-jdm') {
+      bound.brakeMat.color.set('#E2E8F0');
+      bound.brakeMat.emissive.set('#FF2A32');
+    } else {
+      bound.brakeMat.color.set('#B91C1C');
+      bound.brakeMat.emissive.set('#DC2626');
+    }
 
+    // 5. Node Visibility Toggles (Spoilers, Vinyls, 8 Wheel Designs, Stock Aero/Exhaust/Mirrors)
     const setVis = (name: string, visible: boolean) => {
       const node = clonedScene.getObjectByName(name);
       if (node) node.visible = visible;
     };
 
-    // Vinyl liveries
-    setVis('Vinyl_TwoTone', vinyl === 'two-tone');
-    setVis('Vinyl_RacingStripe', vinyl === 'racing-stripe');
-    setVis('Vinyl_TougeSide', vinyl === 'touge-club');
+    // Base GLB vinyl meshes
+    setVis('Vinyl_TwoTone', livery.pattern === 'two-tone');
+    setVis('Vinyl_RacingStripe', livery.pattern === 'racing-stripe');
+    setVis('Vinyl_TougeSide', livery.pattern === 'touge-club');
 
-    // Spoilers
-    setVis('Spoiler_Stock', effectiveSpoiler === 'stock');
-    setVis('Spoiler_GT', effectiveSpoiler === 'gt-wing');
-    setVis('Spoiler_Ducktail', effectiveSpoiler === 'ducktail');
+    // GLB native spoilers (extended low-wing / carbon-track / high-drift rendered by AftermarketParts!)
+    const showGlbStock = spoiler === 'stock' && !spec.hasGtWing;
+    const showGlbGt = spoiler === 'gt-wing' || (spoiler === 'stock' && spec.hasGtWing);
+    setVis('Spoiler_Stock', showGlbStock);
+    setVis('Spoiler_GT', showGlbGt);
+    setVis('Spoiler_Ducktail', spoiler === 'ducktail');
 
-    // 4 Sculpted Alloy Wheel Styles across all 4 wheels
+    // Hide stock splitter/diffuser/exhaust/mirrors cleanly when aftermarket variant is mounted
+    setVis('Splitter_Stock', bodyKit.frontSplitter === 'none');
+    setVis('Diffuser_Stock', bodyKit.rearDiffuser === 'stock');
+    setVis('Exhaust_Stock', exhaust.style === 'stock');
+    setVis('Mirrors_Stock', bodyKit.mirrorStyle === 'stock');
+
+    // 8 Sculpted Alloy Wheel Styles across all 4 wheels
+    const activePrefix = WHEEL_NODE_PREFIX[wheels.design] ?? 'Rim_5Spoke';
+    const allPrefixes = Object.values(WHEEL_NODE_PREFIX);
     for (const suffix of WHEEL_SUFFIXES) {
-      setVis(`Rim_5Spoke_${suffix}`, wheelStyle === '5-spoke');
-      setVis(`Rim_Mesh_${suffix}`, wheelStyle === 'mesh');
-      setVis(`Rim_DeepDish_${suffix}`, wheelStyle === 'deep-dish');
-      setVis(`Rim_RallyGold_${suffix}`, wheelStyle === 'rally-gold');
+      for (const prefix of allPrefixes) {
+        setVis(`${prefix}_${suffix}`, prefix === activePrefix);
+      }
     }
-  }, [clonedScene, bound, color, vinyl, spoilerStyle, wheelStyle, activeHeadlightColor, lightsOn, spec.hasGtWing]);
 
-  // Exhaust flame & real-time local headlight spot refs
+    // 6. Cosmetic Stance (Wheel Offset, Visual Size, Camber — tire bottom stays flush with y = 0!)
+    const fCamberRad = (Math.abs(stance.frontCamber) * Math.PI) / 180;
+    const rCamberRad = (Math.abs(stance.rearCamber) * Math.PI) / 180;
+    const wScale = wheels.wheelSize;
+    const yFront = spec.wheelRadius * wScale * Math.cos(fCamberRad);
+    const yRear = spec.wheelRadius * wScale * Math.cos(rCamberRad);
+
+    const applyHubStance = (
+      node: Object3D | null,
+      sideSign: 1 | -1,
+      axleZ: number,
+      offset: number,
+      yPos: number,
+      camberRad: number,
+    ) => {
+      if (!node) return;
+      node.position.set(sideSign * (spec.trackHalfX + offset), yPos, axleZ);
+      node.scale.setScalar(wScale);
+      node.rotation.order = 'YZX';
+      // Negative camber tilts top of tire INWARD toward X=0 (+Z for left +X wheel, -Z for right -X wheel)
+      node.rotation.z = sideSign * camberRad;
+    };
+
+    applyHubStance(bound.steerFL, 1, spec.frontAxleZ, stance.frontOffset, yFront, fCamberRad);
+    applyHubStance(bound.steerFR, -1, spec.frontAxleZ, stance.frontOffset, yFront, fCamberRad);
+    applyHubStance(bound.axleRL, 1, spec.rearAxleZ, stance.rearOffset, yRear, rCamberRad);
+    applyHubStance(bound.axleRR, -1, spec.rearAxleZ, stance.rearOffset, yRear, rCamberRad);
+  }, [clonedScene, bound, custom, carbonPbr, plateTex, activeHeadlightColor, lightsOn, spec]);
+
   const flameRef = useRef<Mesh>(null);
   const spotRef = useRef<SpotLight>(null);
+  const aftermarketRef = useRef<Group>(null);
   const spotTarget = useMemo(() => {
     const obj = new Object3D();
     obj.position.set(0, -0.3, 30);
@@ -515,16 +767,26 @@ export function CarVisual({
     }
 
     if (bound) {
-      // Pop-up headlight angle
-      const popPitch = lightsOn ? -0.38 : 0.0;
+      // Pop-up headlight angle (respects auto / raised / sleepy-eye customization!)
+      const popState = custom.lighting.popUpState;
+      const popPitch =
+        popState === 'raised'
+          ? -0.42
+          : popState === 'sleepy'
+            ? -0.17
+            : lightsOn
+              ? -0.38
+              : 0.0;
       if (bound.popUpL) bound.popUpL.rotation.x = popPitch;
       if (bound.popUpR) bound.popUpR.rotation.x = popPitch;
+
+      const baseRideY = custom.stance.rideHeight;
 
       if (live) {
         const { state } = live;
         const speed = Math.hypot(state.vx, state.vz);
         const dirSign = state.reversing ? -1 : 1;
-        spinAngle.current += (speed / spec.wheelRadius) * dt * dirSign;
+        spinAngle.current += (speed / (spec.wheelRadius * custom.wheels.wheelSize)) * dt * dirSign;
 
         for (const w of bound.wheels) {
           if (w) w.rotation.x = spinAngle.current;
@@ -534,8 +796,6 @@ export function CarVisual({
         if (bound.steerFR) bound.steerFR.rotation.y = steerVis;
         if (bound.steeringWheel) bound.steeringWheel.rotation.z = state.steerInput * 1.8;
 
-        // Smooth visual chassis roll, squat/dive pitch, gutter trough dip & micro road compliance
-        // Strictly isolated to the visual chassis mesh (never fed back into stabilized chase camera!)
         const gutterDrop = state.gutterSuspensionDrop ?? 0;
         const gutterSide = state.gutterSide ?? 0;
         const gutterRollTilt = -gutterSide * Math.min(0.055, gutterDrop * 0.45);
@@ -545,16 +805,30 @@ export function CarVisual({
         smoothPitch.current += (targetPitch - smoothPitch.current) * (1 - Math.exp(-dt * 10));
         smoothSuspDrop.current += (gutterDrop - smoothSuspDrop.current) * (1 - Math.exp(-dt * 12));
         const bump = speed > 4 ? Math.sin(clock.elapsedTime * 22) * 0.008 : 0;
+        const chassisY = baseRideY + bump - smoothSuspDrop.current * 0.55;
 
         if (bound.chassis) {
           bound.chassis.rotation.z = smoothRoll.current;
           bound.chassis.rotation.x = smoothPitch.current;
-          bound.chassis.position.y = bump - smoothSuspDrop.current * 0.55;
+          bound.chassis.position.y = chassisY;
+        }
+        if (aftermarketRef.current) {
+          aftermarketRef.current.rotation.z = smoothRoll.current;
+          aftermarketRef.current.rotation.x = smoothPitch.current;
+          aftermarketRef.current.position.y = chassisY;
         }
 
         // Dynamic brake & reverse light emission
         bound.brakeMat.emissiveIntensity = state.braking ? 5.2 : lightsOn ? 1.65 : 0.4;
-        bound.brakeMat.color.set(state.braking ? '#FF2A32' : '#B91C1C');
+        if (custom.lighting.taillightStyle !== 'clear-jdm') {
+          bound.brakeMat.color.set(
+            state.braking
+              ? '#FF2A32'
+              : custom.lighting.taillightStyle === 'smoked'
+                ? '#5C1116'
+                : '#B91C1C',
+          );
+        }
         bound.reverseMat.color.set(state.reversing ? '#FFFDF5' : '#3A3D45');
         bound.reverseMat.emissive.set(state.reversing ? '#FFFDF5' : '#000000');
         bound.reverseMat.emissiveIntensity = state.reversing ? 2.6 : 0;
@@ -569,11 +843,39 @@ export function CarVisual({
             flameRef.current.visible = false;
           }
         }
-      } else if (flameRef.current) {
-        flameRef.current.visible = false;
+      } else {
+        // Static garage / preview pose: still apply cosmetic ride height smoothly!
+        if (bound.chassis) {
+          bound.chassis.position.y = baseRideY;
+          bound.chassis.rotation.x = 0;
+          bound.chassis.rotation.z = 0;
+        }
+        if (aftermarketRef.current) {
+          aftermarketRef.current.position.y = baseRideY;
+          aftermarketRef.current.rotation.x = 0;
+          aftermarketRef.current.rotation.z = 0;
+        }
+        if (flameRef.current) {
+          flameRef.current.visible = false;
+        }
       }
     }
   });
+
+  const bodyMatForParts =
+    bound?.paintMat instanceof MeshPhysicalMaterial ? bound.paintMat : bound?.darkTrimMat;
+  const spoilerMatForParts =
+    bound?.spoilerMat instanceof MeshPhysicalMaterial ? bound.spoilerMat : bound?.carbonMat;
+  const frontMatForParts =
+    bound?.frontBumperMat instanceof MeshPhysicalMaterial ? bound.frontBumperMat : bound?.darkTrimMat;
+  const rearMatForParts =
+    bound?.rearBumperMat instanceof MeshPhysicalMaterial ? bound.rearBumperMat : bound?.darkTrimMat;
+  const skirtMatForParts =
+    bound?.sideSkirtMat instanceof MeshPhysicalMaterial ? bound.sideSkirtMat : bound?.darkTrimMat;
+  const hoodMatForParts =
+    bound?.hoodMat instanceof MeshPhysicalMaterial ? bound.hoodMat : bound?.darkTrimMat;
+  const mirrorMatForParts =
+    bound?.mirrorMat instanceof MeshPhysicalMaterial ? bound.mirrorMat : bound?.darkTrimMat;
 
   return (
     <group visible={!hideForCockpit}>
@@ -588,12 +890,41 @@ export function CarVisual({
         />
       </mesh>
 
-      {/* Genuine Sculpted GLB Automotive Model (or smooth PBR fallback while streaming) */}
+      {/* Genuine Sculpted Multi-Zone GLB Automotive Model */}
       {clonedScene ? (
         <primitive object={clonedScene} />
       ) : (
-        <FallbackCarMesh vehicleId={vehicleId} color={color} />
+        <FallbackCarMesh vehicleId={vehicleId} color={custom.paint.primaryColor} />
       )}
+
+      {/* Sculpted Interchangeable Aftermarket Aero, Spoilers, Hoods, Exhausts, Lighting, Roll Cages & Decals */}
+      {clonedScene &&
+        bound &&
+        !useLod &&
+        bodyMatForParts &&
+        spoilerMatForParts &&
+        frontMatForParts &&
+        rearMatForParts &&
+        skirtMatForParts &&
+        hoodMatForParts &&
+        mirrorMatForParts && (
+          <group ref={aftermarketRef}>
+            <AftermarketParts
+              vehicleId={vehicleId}
+              custom={custom}
+              lightsOn={lightsOn}
+              bodyPaintMat={bodyMatForParts}
+              spoilerMat={spoilerMatForParts}
+              frontBumperMat={frontMatForParts}
+              rearBumperMat={rearMatForParts}
+              sideSkirtMat={skirtMatForParts}
+              hoodMat={hoodMatForParts}
+              mirrorMat={mirrorMatForParts}
+              carbonMat={bound.carbonMat}
+              darkTrimMat={bound.darkTrimMat}
+            />
+          </group>
+        )}
 
       {/* Exhaust turbo backfire blue-amber flame jet */}
       <mesh
@@ -613,11 +944,10 @@ export function CarVisual({
         />
       </mesh>
 
-      {/* Realistic Headlight Illumination (zero ugly floating triangle cones!) */}
+      {/* Realistic Headlight Illumination (identical competitive intensity & range regardless of cosmetic tint!) */}
       {lightsOn && (
         <>
           <primitive object={spotTarget} />
-          {/* Real-time dynamic SpotLight illuminating asphalt, rocks, guardrails & nearby cars */}
           {isLocal && headlightQuality === 'high' && (
             <spotLight
               ref={spotRef}
@@ -631,7 +961,6 @@ export function CarVisual({
             />
           )}
 
-          {/* Soft ground-hugging asymmetric low-beam road projection light pool */}
           <mesh
             position={[0, 0.045, halfL + 11.2]}
             rotation={[-Math.PI / 2, 0, 0]}
@@ -651,7 +980,7 @@ export function CarVisual({
         </>
       )}
 
-      {/* Pure WebGL2 sprite driver tag (zero DOM portal removeChild races, visible in WebGL photo captures!) */}
+      {/* Pure WebGL2 sprite driver tag */}
       {showTag && nickname && <DriverTagSprite nickname={nickname} />}
     </group>
   );

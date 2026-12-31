@@ -8,6 +8,7 @@ import { useAppStore } from '../stores/useAppStore';
 
 export function MainMenu() {
   const setScreen = useAppStore((s) => s.setScreen);
+  const openGarageFrom = useAppStore((s) => s.openGarageFrom);
   const setRaceMode = useAppStore((s) => s.setRaceMode);
   const soloTrackId = useAppStore((s) => s.soloTrackId);
   const setSoloTrackId = useAppStore((s) => s.setSoloTrackId);
@@ -96,7 +97,7 @@ export function MainMenu() {
               onClick={() => {
                 soundEngine.unlock();
                 soundEngine.playMenuConfirm();
-                setScreen('garage');
+                openGarageFrom('menu');
               }}
               data-testid="menu-garage"
             >

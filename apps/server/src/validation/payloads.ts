@@ -1,4 +1,5 @@
 import {
+  deriveLegacyFields,
   isColor,
   isHeadlightTint,
   isPlainObject,
@@ -11,6 +12,7 @@ import {
   normalizeNickname,
   normalizeRoomCode,
   normalizeRoomName,
+  sanitizeCustomization,
   type Ack,
   type ErrorCode,
   type HeadlightTint,
@@ -18,6 +20,7 @@ import {
   type RoomVisibility,
   type SpoilerStyle,
   type VehicleColor,
+  type VehicleCustomization,
   type VehicleId,
   type VinylStyle,
   type WheelStyle,
@@ -39,6 +42,7 @@ export interface ValidProfile {
   wheelStyle: WheelStyle;
   spoilerStyle: SpoilerStyle;
   headlightTint: HeadlightTint;
+  customization: VehicleCustomization;
 }
 
 export function parseProfile(
@@ -67,16 +71,25 @@ export function parseProfile(
   const headlightTint: HeadlightTint = isHeadlightTint(raw.headlightTint)
     ? raw.headlightTint
     : 'warm';
+  const customization = sanitizeCustomization(raw.customization, raw.vehicleId, {
+    color: raw.color,
+    vinyl,
+    wheelStyle,
+    spoilerStyle,
+    headlightTint,
+  });
+  const synced = raw.customization ? deriveLegacyFields(customization) : null;
   return {
     ok: true,
     data: {
       nickname,
       vehicleId: raw.vehicleId,
-      color: raw.color,
-      vinyl,
-      wheelStyle,
-      spoilerStyle,
-      headlightTint,
+      color: synced ? synced.color : raw.color,
+      vinyl: synced ? synced.vinyl : vinyl,
+      wheelStyle: synced ? synced.wheelStyle : wheelStyle,
+      spoilerStyle: synced ? synced.spoilerStyle : spoilerStyle,
+      headlightTint: synced ? synced.headlightTint : headlightTint,
+      customization,
     },
   };
 }
@@ -131,6 +144,7 @@ export function parsePlayerUpdate(
         wheelStyle: WheelStyle;
         spoilerStyle: SpoilerStyle;
         headlightTint: HeadlightTint;
+        customization: VehicleCustomization;
       };
     }
   | { ok: false; code: ErrorCode; message: string } {
@@ -146,15 +160,24 @@ export function parsePlayerUpdate(
   const headlightTint: HeadlightTint = isHeadlightTint(raw.headlightTint)
     ? raw.headlightTint
     : 'warm';
+  const customization = sanitizeCustomization(raw.customization, raw.vehicleId, {
+    color: raw.color,
+    vinyl,
+    wheelStyle,
+    spoilerStyle,
+    headlightTint,
+  });
+  const synced = raw.customization ? deriveLegacyFields(customization) : null;
   return {
     ok: true,
     data: {
       vehicleId: raw.vehicleId,
-      color: raw.color,
-      vinyl,
-      wheelStyle,
-      spoilerStyle,
-      headlightTint,
+      color: synced ? synced.color : raw.color,
+      vinyl: synced ? synced.vinyl : vinyl,
+      wheelStyle: synced ? synced.wheelStyle : wheelStyle,
+      spoilerStyle: synced ? synced.spoilerStyle : spoilerStyle,
+      headlightTint: synced ? synced.headlightTint : headlightTint,
+      customization,
     },
   };
 }

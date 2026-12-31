@@ -157,6 +157,7 @@ export class NetGameController implements GameController {
         wheelStyle: p.wheelStyle ?? '5-spoke',
         spoilerStyle: p.spoilerStyle ?? 'stock',
         headlightTint: p.headlightTint ?? 'warm',
+        customization: p.customization,
         isLocal: !this.isSpectating && p.id === this.localPlayerId,
       })),
     });
@@ -504,6 +505,7 @@ export class NetGameController implements GameController {
           wheelStyle: p.wheelStyle ?? '5-spoke',
           spoilerStyle: p.spoilerStyle ?? 'stock',
           headlightTint: p.headlightTint ?? 'warm',
+          customization: p.customization,
           isLocal: true,
           state: displayState,
           progress: this.localProgress,
@@ -524,6 +526,7 @@ export class NetGameController implements GameController {
             wheelStyle: p.wheelStyle ?? '5-spoke',
             spoilerStyle: p.spoilerStyle ?? 'stock',
             headlightTint: p.headlightTint ?? 'warm',
+            customization: p.customization,
             isLocal: false,
             state: sampled.state,
             progress: sampled.progress,
@@ -544,6 +547,7 @@ export class NetGameController implements GameController {
             wheelStyle: p.wheelStyle ?? '5-spoke',
             spoilerStyle: p.spoilerStyle ?? 'stock',
             headlightTint: p.headlightTint ?? 'warm',
+            customization: p.customization,
             isLocal: false,
             state: createInitialCarState(
               slot.x,

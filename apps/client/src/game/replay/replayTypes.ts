@@ -8,6 +8,7 @@ import {
   type TimeOfDay,
   type TrackId,
   type VehicleColor,
+  type VehicleCustomization,
   type VehicleId,
   type VinylStyle,
   type WeatherType,
@@ -32,6 +33,7 @@ export interface ReplayCarMeta {
   wheelStyle: WheelStyle;
   spoilerStyle: SpoilerStyle;
   headlightTint: HeadlightTint;
+  customization?: VehicleCustomization;
   isLocal: boolean;
 }
 

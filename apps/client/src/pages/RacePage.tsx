@@ -107,6 +107,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
   const wheelStyle = useAppStore((s) => s.wheelStyle);
   const spoilerStyle = useAppStore((s) => s.spoilerStyle);
   const headlightTint = useAppStore((s) => s.headlightTint);
+  const customization = useAppStore((s) => s.customization);
   const room = useAppStore((s) => s.room);
   const playerId = useAppStore((s) => s.playerId);
   const playerRole = useAppStore((s) => s.playerRole);
@@ -317,6 +318,7 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
       playerWheelStyle: wheelStyle,
       playerSpoilerStyle: spoilerStyle,
       playerHeadlightTint: headlightTint,
+      playerCustomization: customization,
       botCount: soloBotCount,
       input,
       onCountdownBeep: (label) => soundEngine.playCountdown(label),

@@ -187,6 +187,7 @@ export class ReplayGameController implements GameController {
         wheelStyle: meta.wheelStyle,
         spoilerStyle: meta.spoilerStyle,
         headlightTint: meta.headlightTint,
+        customization: meta.customization,
         isLocal: meta.id === this.focusedCarId,
         state,
         progress: createInitialProgress(f?.trackIndex ?? 0),

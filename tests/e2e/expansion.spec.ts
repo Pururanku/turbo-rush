@@ -14,9 +14,11 @@ test.describe('Turbo Rush Expansion — Multiplayer QoL, Cinematics, 7-Car Roste
       await expect(page.getByTestId(`garage-car-${id}`)).toBeVisible();
     }
 
-    // Select Hayate (AWD Turbo Rally Sedan) and customize wheels/headlights
+    // Select Hayate (AWD Turbo Rally Sedan) and customize wheels/headlights via workshop tabs
     await page.getByTestId('garage-car-hayate').click();
+    await page.getByTestId('garage-tab-wheels').click();
     await page.getByRole('button', { name: 'Rally Gold' }).click();
+    await page.getByTestId('garage-tab-lighting').click();
     await page.getByRole('button', { name: 'Amber Fog' }).click();
     await page.waitForTimeout(1400);
     await page.screenshot({ path: `${SHOT_DIR}/exp-03-garage-lineup.png` });

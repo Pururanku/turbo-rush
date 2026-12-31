@@ -33,29 +33,60 @@ export const TRACK_HALF_WIDTH = 9.5;
 export const CHECKPOINT_COUNT = 8;
 
 export const VEHICLE_COLORS = [
-  '#F4F0E8', // Racing Ivory
-  '#D92C32', // Crimson Red
-  '#17243B', // Midnight Blue
-  '#263E34', // Forest Green
-  '#E9AA54', // Warm Amber
-  '#3A404B', // Gunmetal Slate
+  '#0754A6', // Midnight Sapphire Metallic
+  '#382451', // Midnight Purple
+  '#F2F1E9', // Pearl White
+  '#555B65', // Gunmetal Gray
+  '#C51D34', // Championship Red
+  '#FFC52B', // Sunburst Yellow
+  '#164936', // British Racing Green
+  '#141414', // Jet Black
+  '#B9BFC6', // Millennium Silver
+  '#9D102B', // Candy Apple Red
+  '#D75B20', // Burnt Orange
+  '#8CC8E8', // Ice Blue
+  '#087B60', // Emerald Green
+  '#956B43', // Bronze Metallic
+  '#9B84BA', // Lavender Pearl
+  '#C8AB77', // Champagne Gold
 ] as const;
 
-export type VehicleColor = (typeof VEHICLE_COLORS)[number];
+/** Supports all 16 preset automotive paints plus validated custom #RRGGBB hex colors */
+export type VehicleColor = string;
 
 export const VINYL_STYLES = [
   'two-tone',
   'clean',
   'racing-stripe',
   'touge-club',
+  'side-stripe',
+  'geometric',
+  'carbon-accents',
 ] as const;
 
 export type VinylStyle = (typeof VINYL_STYLES)[number];
 
-export const WHEEL_STYLES = ['5-spoke', 'mesh', 'deep-dish', 'rally-gold'] as const;
+export const WHEEL_STYLES = [
+  '5-spoke',
+  '6-spoke',
+  'multi-spoke',
+  'mesh',
+  'deep-dish',
+  'forged',
+  'retro-jdm',
+  'rally-gold',
+] as const;
 export type WheelStyle = (typeof WHEEL_STYLES)[number];
 
-export const SPOILER_STYLES = ['stock', 'gt-wing', 'ducktail', 'none'] as const;
+export const SPOILER_STYLES = [
+  'none',
+  'stock',
+  'ducktail',
+  'low-wing',
+  'gt-wing',
+  'carbon-track',
+  'high-drift',
+] as const;
 export type SpoilerStyle = (typeof SPOILER_STYLES)[number];
 
 export const HEADLIGHT_TINTS = ['warm', 'xenon', 'amber-fog'] as const;

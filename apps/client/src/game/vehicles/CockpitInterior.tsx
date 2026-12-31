@@ -1,30 +1,28 @@
 import { useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import { CanvasTexture, SRGBColorSpace, Vector2, type Group } from 'three';
-import { getVehicleDef, type VehicleId } from '@turbo-rush/shared';
+import {
+  getVehicleDef,
+  type VehicleCustomization,
+  type VehicleId,
+} from '@turbo-rush/shared';
 import type { GameController } from '../systems/GameController';
 import { useSettingsStore } from '../../stores/useSettingsStore';
 import { getCarbonPbrSet } from '../assets/pbrTextures';
+import { computeAutomotivePaintParams } from './paintMaterials';
 
-/**
- * Semi-realistic PBR 3D Automotive Cockpit Interior rendered in car-local space:
- * - Sculpted metallic clearcoat hood visible through curved windshield frame
- * - Soft-touch contoured upper dashboard, carbon-fiber center fascia, recessed air vents,
- *   angled center console with metallic shift knob & passenger bolster trim
- * - Hooded analog+digital motorsport instrument cluster (live RPM needle, speed, gear, turbo BAR)
- * - Suede/alloy 3-spoke steering wheel rotating smoothly with live steering input
- * - Stalk-mounted anti-glare rearview mirror displaying live approaching rivals
- */
 export function CockpitInterior({
   controller,
   vehicleId,
   color,
+  customization,
   cockpitEnabled,
   isLocalCar,
 }: {
   controller: GameController;
   vehicleId: VehicleId;
   color: string;
+  customization?: VehicleCustomization;
   cockpitEnabled: boolean;
   isLocalCar: boolean;
 }) {
@@ -34,6 +32,24 @@ export function CockpitInterior({
   const carbonPbr = useMemo(() => getCarbonPbrSet(), []);
   const def = getVehicleDef(vehicleId);
   const style = def.interiorStyle;
+  const intCfg = customization?.interior;
+  const trimAccent = intCfg?.trimColor ?? style.accentColor;
+  const tachTheme = intCfg?.tachStyle ?? 'classic-amber';
+  const hoodIsCarbon =
+    customization?.hood === 'carbon' || customization?.paint.zones.hood === 'carbon';
+  const hoodColor =
+    customization?.paint.zones.hood &&
+    customization.paint.zones.hood !== 'match' &&
+    customization.paint.zones.hood !== 'carbon'
+      ? customization.paint.zones.hood
+      : (customization?.paint.primaryColor ?? color);
+  const hoodPbr = useMemo(
+    () =>
+      customization
+        ? computeAutomotivePaintParams(customization.paint, hoodColor)
+        : null,
+    [customization, hoodColor],
+  );
 
   const { clusterCanvas, clusterTex, mirrorCanvas, mirrorTex } = useMemo(() => {
     const cc = document.createElement('canvas');
@@ -89,9 +105,20 @@ export function CockpitInterior({
       const cx = 165;
       const cy = 132;
       const rad = 84;
+      // Tachometer dial theme colors (classic-amber / jdm-crimson / cyber-cyan / white-face)
+      const isWhiteFace = tachTheme === 'white-face';
+      const dialBg = isWhiteFace ? '#EDEBE2' : '#0D1017';
+      const dialStroke =
+        tachTheme === 'cyber-cyan'
+          ? '#38BDF8'
+          : tachTheme === 'jdm-crimson'
+            ? '#EF4444'
+            : tachTheme === 'white-face'
+              ? '#D92C32'
+              : '#E9AA54';
       ctx.beginPath();
       ctx.arc(cx, cy, rad + 6, 0, Math.PI * 2);
-      ctx.fillStyle = '#0D1017';
+      ctx.fillStyle = dialBg;
       ctx.fill();
       ctx.strokeStyle = '#384152';
       ctx.lineWidth = 4;
@@ -100,7 +127,7 @@ export function CockpitInterior({
       // Tick marks 0..9k RPM (redline ticks above 80%)
       for (let t = 0; t <= 9; t++) {
         const a = Math.PI * 0.78 + (t / 9) * Math.PI * 1.44;
-        ctx.strokeStyle = t >= 7 ? '#EF4444' : '#D1D5DB';
+        ctx.strokeStyle = t >= 7 ? '#EF4444' : isWhiteFace ? '#1E2430' : '#D1D5DB';
         ctx.lineWidth = 3;
         ctx.beginPath();
         ctx.moveTo(cx + Math.cos(a) * (rad - 12), cy + Math.sin(a) * (rad - 12));
@@ -109,7 +136,7 @@ export function CockpitInterior({
       }
 
       // Illuminated RPM sweep arc
-      ctx.strokeStyle = rpmFrac > 0.84 ? '#EF4444' : style.accentColor;
+      ctx.strokeStyle = rpmFrac > 0.84 ? '#EF4444' : dialStroke;
       ctx.lineWidth = 8;
       ctx.beginPath();
       ctx.arc(cx, cy, rad - 18, Math.PI * 0.78, Math.PI * (0.78 + rpmFrac * 1.44));
@@ -124,19 +151,19 @@ export function CockpitInterior({
       ctx.lineTo(cx + Math.cos(needleAng) * (rad - 10), cy + Math.sin(needleAng) * (rad - 10));
       ctx.stroke();
 
-      ctx.fillStyle = '#F4F0E8';
+      ctx.fillStyle = isWhiteFace ? '#14171E' : '#F4F0E8';
       ctx.font = 'bold 34px monospace';
       ctx.textAlign = 'center';
       ctx.fillText(gearStr, cx, cy + 44);
       ctx.font = '13px sans-serif';
-      ctx.fillStyle = '#9CA3AF';
+      ctx.fillStyle = isWhiteFace ? '#475569' : '#9CA3AF';
       ctx.fillText(`${Math.round(st.rpm)} RPM`, cx, cy + 68);
 
       // Center Digital Speedometer Readout
       ctx.fillStyle = '#F8FAFC';
       ctx.font = 'italic bold 72px monospace';
       ctx.fillText(String(speedKmh).padStart(3, '0'), 378, 134);
-      ctx.fillStyle = style.accentColor;
+      ctx.fillStyle = dialStroke;
       ctx.font = 'bold 16px sans-serif';
       ctx.fillText('KM/H', 378, 166);
 
@@ -211,25 +238,29 @@ export function CockpitInterior({
 
   return (
     <group ref={rootRef} visible={false}>
-      {/* Clearcoat metallic sculpted hood & subtle twin power-bulge visible outside windshield */}
+      {/* Clearcoat metallic or carbon sculpted hood visible outside windshield */}
       <mesh position={[0, 0.77, 1.36]} rotation={[0.04, 0, 0]}>
         <boxGeometry args={[1.56, 0.08, 1.52]} />
         <meshPhysicalMaterial
-          color={color}
-          metalness={0.42}
-          roughness={0.24}
-          clearcoat={1.0}
-          clearcoatRoughness={0.08}
+          color={hoodIsCarbon ? '#222730' : hoodColor}
+          map={hoodIsCarbon ? carbonPbr.map : null}
+          normalMap={hoodIsCarbon ? carbonPbr.normalMap : null}
+          metalness={hoodIsCarbon ? 0.24 : (hoodPbr?.metalness ?? 0.48)}
+          roughness={hoodIsCarbon ? 0.3 : (hoodPbr?.roughness ?? 0.24)}
+          clearcoat={hoodIsCarbon ? 0.85 : (hoodPbr?.clearcoat ?? 1.0)}
+          clearcoatRoughness={hoodIsCarbon ? 0.14 : (hoodPbr?.clearcoatRoughness ?? 0.09)}
         />
       </mesh>
       <mesh position={[0, 0.81, 1.28]} rotation={[0.05, 0, 0]}>
         <boxGeometry args={[0.72, 0.04, 1.28]} />
         <meshPhysicalMaterial
-          color={color}
-          metalness={0.42}
-          roughness={0.24}
-          clearcoat={1.0}
-          clearcoatRoughness={0.08}
+          color={hoodIsCarbon ? '#222730' : hoodColor}
+          map={hoodIsCarbon ? carbonPbr.map : null}
+          normalMap={hoodIsCarbon ? carbonPbr.normalMap : null}
+          metalness={hoodIsCarbon ? 0.24 : (hoodPbr?.metalness ?? 0.48)}
+          roughness={hoodIsCarbon ? 0.3 : (hoodPbr?.roughness ?? 0.24)}
+          clearcoat={hoodIsCarbon ? 0.85 : (hoodPbr?.clearcoat ?? 1.0)}
+          clearcoatRoughness={hoodIsCarbon ? 0.14 : (hoodPbr?.clearcoatRoughness ?? 0.09)}
         />
       </mesh>
 
@@ -244,29 +275,62 @@ export function CockpitInterior({
         <meshStandardMaterial color={style.dashColor} roughness={0.82} metalness={0.06} />
       </mesh>
 
-      {/* Woven Carbon-Fiber Mid-Dashboard Fascia Strip */}
+      {/* Mid-Dashboard Fascia Strip (Carbon Fiber or Soft-Touch Trim) */}
       <mesh position={[0, 0.78, 0.36]}>
         <boxGeometry args={[1.56, 0.18, 0.28]} />
         <meshPhysicalMaterial
-          map={carbonPbr.map}
-          normalMap={carbonPbr.normalMap}
+          map={intCfg?.carbonTrim === false ? null : carbonPbr.map}
+          normalMap={intCfg?.carbonTrim === false ? null : carbonPbr.normalMap}
           normalScale={new Vector2(0.5, 0.5)}
-          color="#242933"
-          roughness={0.34}
-          metalness={0.25}
-          clearcoat={0.7}
+          color={intCfg?.carbonTrim === false ? '#1A1E26' : '#242933'}
+          roughness={intCfg?.carbonTrim === false ? 0.72 : 0.34}
+          metalness={intCfg?.carbonTrim === false ? 0.1 : 0.25}
+          clearcoat={intCfg?.carbonTrim === false ? 0.15 : 0.7}
         />
       </mesh>
-      {/* Subtle thin anodized accent pinstripe */}
+      {/* Customizable Anodized Interior Accent Pinstripe */}
       <mesh position={[0, 0.86, 0.215]}>
         <boxGeometry args={[1.5, 0.014, 0.018]} />
         <meshStandardMaterial
-          color={style.accentColor}
-          emissive={style.accentColor}
-          emissiveIntensity={0.8}
+          color={trimAccent}
+          emissive={trimAccent}
+          emissiveIntensity={0.85}
           roughness={0.25}
         />
       </mesh>
+
+      {/* Customizable Center Console Shifter (Stock / Weighted Ball / Sequential Tall / Katana JDM) */}
+      <group position={[0.14, 0.76, 0.14]}>
+        <mesh
+          position={[0, intCfg?.shifter === 'sequential-tall' ? 0.16 : 0.08, 0]}
+          rotation={[0.12, 0, 0]}
+        >
+          <cylinderGeometry
+            args={[0.011, 0.014, intCfg?.shifter === 'sequential-tall' ? 0.32 : 0.16, 10]}
+          />
+          <meshStandardMaterial color="#CBD5E1" metalness={0.9} roughness={0.18} />
+        </mesh>
+        {intCfg?.shifter === 'katana-jdm' ? (
+          <mesh position={[0, 0.21, 0.02]} rotation={[0.12, 0, 0]}>
+            <cylinderGeometry args={[0.024, 0.022, 0.18, 12]} />
+            <meshStandardMaterial color={trimAccent} roughness={0.65} metalness={0.15} />
+          </mesh>
+        ) : intCfg?.shifter === 'sequential-tall' ? (
+          <mesh position={[0, 0.34, 0.03]}>
+            <cylinderGeometry args={[0.02, 0.022, 0.08, 12]} />
+            <meshStandardMaterial color="#181C24" roughness={0.45} metalness={0.5} />
+          </mesh>
+        ) : (
+          <mesh position={[0, 0.17, 0.015]}>
+            <sphereGeometry args={[intCfg?.shifter === 'weighted-ball' ? 0.034 : 0.026, 14, 14]} />
+            <meshStandardMaterial
+              color={intCfg?.shifter === 'weighted-ball' ? '#E2E8F0' : '#1E222B'}
+              metalness={intCfg?.shifter === 'weighted-ball' ? 0.94 : 0.35}
+              roughness={intCfg?.shifter === 'weighted-ball' ? 0.14 : 0.55}
+            />
+          </mesh>
+        )}
+      </group>
 
       {/* Lower firewall, center console & metallic manual gear shifter */}
       <mesh position={[0, 0.45, 0.46]}>
@@ -308,35 +372,65 @@ export function CockpitInterior({
         <cylinderGeometry args={[0.048, 0.056, 0.26, 12]} />
         <meshStandardMaterial color="#1A1D24" roughness={0.75} />
       </mesh>
-      <group ref={wheelRef} position={[-0.3, 0.90, 0.15]} rotation={[0.24, 0, 0]}>
-        <mesh>
+      {/* Customizable Steering Wheel (Stock / Deep-Dish / GT-Flat / Wood-Classic) */}
+      <group
+        ref={wheelRef}
+        position={[-0.3, 0.9, intCfg?.steeringWheel === 'deep-dish' ? 0.11 : 0.15]}
+        rotation={[0.24, 0, 0]}
+      >
+        <mesh scale={intCfg?.steeringWheel === 'gt-flat' ? [1.05, 0.88, 1] : [1, 1, 1]}>
           <torusGeometry args={[0.165, 0.022, 14, 32]} />
-          <meshStandardMaterial color="#191C22" roughness={0.88} metalness={0.04} />
+          <meshStandardMaterial
+            color={intCfg?.steeringWheel === 'wood-classic' ? '#7C4A22' : '#191C22'}
+            roughness={intCfg?.steeringWheel === 'wood-classic' ? 0.24 : 0.88}
+            metalness={intCfg?.steeringWheel === 'wood-classic' ? 0.12 : 0.04}
+          />
         </mesh>
-        {/* Top dead-center crimson racing stripe */}
-        <mesh position={[0, 0.165, 0]}>
+        {/* Top dead-center racing stripe */}
+        <mesh position={[0, intCfg?.steeringWheel === 'gt-flat' ? 0.145 : 0.165, 0]}>
           <boxGeometry args={[0.022, 0.047, 0.047]} />
-          <meshStandardMaterial color="#D92C32" roughness={0.45} />
+          <meshStandardMaterial color={trimAccent} roughness={0.45} />
         </mesh>
         {/* Center horn boss */}
         <mesh rotation={[Math.PI / 2, 0, 0]}>
           <cylinderGeometry args={[0.044, 0.048, 0.036, 16]} />
           <meshStandardMaterial color="#20242D" metalness={0.65} roughness={0.32} />
         </mesh>
-        {/* Brushed aluminum 3 spokes */}
+        {/* 3 spokes */}
         <mesh position={[-0.08, 0, 0]}>
           <boxGeometry args={[0.135, 0.026, 0.016]} />
-          <meshStandardMaterial color="#B4BDCB" metalness={0.88} roughness={0.22} />
+          <meshStandardMaterial
+            color={intCfg?.steeringWheel === 'deep-dish' ? '#242934' : '#B4BDCB'}
+            metalness={0.88}
+            roughness={0.22}
+          />
         </mesh>
         <mesh position={[0.08, 0, 0]}>
           <boxGeometry args={[0.135, 0.026, 0.016]} />
-          <meshStandardMaterial color="#B4BDCB" metalness={0.88} roughness={0.22} />
+          <meshStandardMaterial
+            color={intCfg?.steeringWheel === 'deep-dish' ? '#242934' : '#B4BDCB'}
+            metalness={0.88}
+            roughness={0.22}
+          />
         </mesh>
         <mesh position={[0, -0.08, 0]}>
           <boxGeometry args={[0.028, 0.135, 0.016]} />
-          <meshStandardMaterial color="#B4BDCB" metalness={0.88} roughness={0.22} />
+          <meshStandardMaterial
+            color={intCfg?.steeringWheel === 'deep-dish' ? '#242934' : '#B4BDCB'}
+            metalness={0.88}
+            roughness={0.22}
+          />
         </mesh>
       </group>
+
+      {/* Interior Full-Cage A-Pillar Tubular Bars */}
+      {intCfg?.rollCage === 'full-cage' &&
+        [-0.65, 0.65].map((rx) => (
+          <mesh key={`cage_${rx}`} position={[rx, 1.22, 0.36]} rotation={[-0.58, 0, rx > 0 ? 0.08 : -0.08]}>
+            <cylinderGeometry args={[0.024, 0.024, 0.72, 10]} />
+            <meshStandardMaterial color={intCfg.rollCageColor} metalness={0.6} roughness={0.26} />
+          </mesh>
+        ))}
 
       {/* Side Door Upper Bolsters */}
       {[-0.79, 0.79].map((dx) => (

@@ -12,6 +12,7 @@ import type {
   WheelStyle,
 } from '../constants/game';
 import type { HandlingMode } from '../constants/handling';
+import type { VehicleCustomization } from '../customization';
 import type { InputFrame } from '../types/input';
 import type { RaceEvent, RaceResults, Snapshot } from '../types/race';
 import type {
@@ -57,6 +58,7 @@ export interface RoomCreatePayload {
   wheelStyle?: WheelStyle;
   spoilerStyle?: SpoilerStyle;
   headlightTint?: HeadlightTint;
+  customization?: VehicleCustomization;
   visibility?: RoomVisibility;
   roomName?: string;
 }
@@ -70,6 +72,7 @@ export interface RoomJoinPayload {
   wheelStyle?: WheelStyle;
   spoilerStyle?: SpoilerStyle;
   headlightTint?: HeadlightTint;
+  customization?: VehicleCustomization;
   asSpectator?: boolean;
 }
 
@@ -87,6 +90,7 @@ export interface PlayerUpdatePayload {
   wheelStyle?: WheelStyle;
   spoilerStyle?: SpoilerStyle;
   headlightTint?: HeadlightTint;
+  customization?: VehicleCustomization;
 }
 
 export interface PlayerReadyPayload {

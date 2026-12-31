@@ -64,7 +64,12 @@ test('Downhill Sprint, Uphill Sprint, and elevated Circuit produce genuine 3D el
   expect(upStart).toBeTruthy();
   expect(upStart!.y).toBeLessThan(10);
 
-  await page.waitForTimeout(10_500);
+  await expect
+    .poll(
+      async () => (await page.evaluate(() => window.__TURBO_RUSH__?.localState?.y)) ?? -999,
+      { timeout: 18_000, intervals: [500] },
+    )
+    .toBeGreaterThan(upStart!.y + 8);
   const upMid = await page.evaluate(() => window.__TURBO_RUSH__?.localState);
   expect(upMid).toBeTruthy();
   expect(upMid!.y).toBeGreaterThan(upStart!.y + 8);

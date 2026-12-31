@@ -363,6 +363,7 @@ function CarsAndCameraLayer({
                 wheelStyle={car.wheelStyle}
                 spoilerStyle={car.spoilerStyle}
                 headlightTint={car.headlightTint}
+                customization={car.customization}
                 nickname={car.nickname}
                 showTag={!isHeroCar && preset !== 'low' && !photoConfig?.active}
                 isLocal={isHeroCar}
@@ -388,6 +389,7 @@ function CarsAndCameraLayer({
               controller={controller}
               vehicleId={car.vehicleId}
               color={car.color}
+              customization={car.customization}
               cockpitEnabled={cockpitEnabled}
               isLocalCar={isHeroCar}
             />

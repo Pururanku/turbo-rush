@@ -38,12 +38,10 @@ export function Lobby() {
   const room = useAppStore((s) => s.room);
   const playerId = useAppStore((s) => s.playerId);
   const playerRole = useAppStore((s) => s.playerRole);
-  const wheelStyle = useAppStore((s) => s.wheelStyle);
-  const spoilerStyle = useAppStore((s) => s.spoilerStyle);
-  const headlightTint = useAppStore((s) => s.headlightTint);
   const systemNotice = useAppStore((s) => s.systemNotice);
   const setRoom = useAppStore((s) => s.setRoom);
   const setScreen = useAppStore((s) => s.setScreen);
+  const openGarageFrom = useAppStore((s) => s.openGarageFrom);
   const setVehicleId = useAppStore((s) => s.setVehicleId);
   const setColor = useAppStore((s) => s.setColor);
 
@@ -113,15 +111,17 @@ export function Lobby() {
     soundEngine.playVehicleSelect();
     setVehicleId(vehicleId);
     setColor(color);
+    const nextState = useAppStore.getState();
     getSocket().emit(
       'player:update',
       {
         vehicleId,
         color,
-        vinyl: me?.vinyl ?? 'two-tone',
-        wheelStyle,
-        spoilerStyle,
-        headlightTint,
+        vinyl: nextState.vinyl,
+        wheelStyle: nextState.wheelStyle,
+        spoilerStyle: nextState.spoilerStyle,
+        headlightTint: nextState.headlightTint,
+        customization: nextState.customization,
       },
       (res) => {
         if (res.ok) setRoom(res.data);
@@ -274,7 +274,14 @@ export function Lobby() {
                       )}
                     </div>
                     <div className="text-[11px] capitalize text-[#F4F0E8]/65">
-                      {p.vehicleId} · {p.vinyl}
+                      {p.vehicleId}
+                      {p.customization?.personalization.vehicleNickname
+                        ? ` "${p.customization.personalization.vehicleNickname}"`
+                        : ''}{' '}
+                      · {p.customization?.paint.finish ?? 'gloss'} · {p.vinyl}
+                      {p.customization?.personalization.plateText
+                        ? ` · [${p.customization.personalization.plateText}]`
+                        : ''}
                     </div>
                   </div>
                 </div>
@@ -307,8 +314,21 @@ export function Lobby() {
           {/* 7-Car Loadout Picker (racers only) */}
           {me && !isSpectator && (
             <div className="space-y-2 rounded-sm bg-[#F4F0E8]/5 p-3">
-              <div className="text-xs uppercase tracking-wider text-[#F4F0E8]/70">
-                Your Machine &amp; Paint (7-Car Touge Roster)
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="text-xs uppercase tracking-wider text-[#F4F0E8]/70">
+                  Your Machine &amp; Paint (7-Car Touge Roster)
+                </div>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="lobby-open-garage"
+                  onClick={() => {
+                    soundEngine.playMenuConfirm();
+                    openGarageFrom('lobby');
+                  }}
+                >
+                  Open Workshop Garage
+                </Button>
               </div>
               <div className="flex flex-wrap gap-1.5">
                 {VEHICLE_LIST.map((v) => (

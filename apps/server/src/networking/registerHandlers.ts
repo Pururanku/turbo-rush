@@ -206,6 +206,7 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
         wheelStyle: parsed.data.wheelStyle,
         spoilerStyle: parsed.data.spoilerStyle,
         headlightTint: parsed.data.headlightTint,
+        customization: parsed.data.customization,
         asSpectator: parsed.data.asSpectator,
       });
       if (!joined.ok) {
@@ -345,6 +346,7 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       found.player.wheelStyle = parsed.data.wheelStyle;
       found.player.spoilerStyle = parsed.data.spoilerStyle;
       found.player.headlightTint = parsed.data.headlightTint;
+      found.player.customization = parsed.data.customization;
       ack?.(ackOk(found.room.toState()));
       ctx.io.to(found.room.code).emit('room:update', found.room.toState());
     } catch (err) {

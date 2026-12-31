@@ -13,6 +13,7 @@ import type {
   WheelStyle,
 } from '../constants/game';
 import type { HandlingMode } from '../constants/handling';
+import type { VehicleCustomization } from '../customization';
 import type { VehicleId } from './vehicle';
 
 export type RoomPhase =
@@ -52,6 +53,7 @@ export interface PlayerInfo {
   wheelStyle: WheelStyle;
   spoilerStyle: SpoilerStyle;
   headlightTint: HeadlightTint;
+  customization?: VehicleCustomization;
   ready: boolean;
   connected: boolean;
   isHost: boolean;

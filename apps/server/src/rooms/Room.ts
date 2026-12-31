@@ -16,6 +16,7 @@ import {
   type RoomVisibility,
   type SpoilerStyle,
   type VehicleColor,
+  type VehicleCustomization,
   type VehicleId,
   type VinylStyle,
   type VoteOption,
@@ -36,6 +37,7 @@ export interface RoomPlayer {
   wheelStyle: WheelStyle;
   spoilerStyle: SpoilerStyle;
   headlightTint: HeadlightTint;
+  customization?: VehicleCustomization;
   ready: boolean;
   connected: boolean;
   rematch: boolean;
@@ -415,6 +417,7 @@ export class Room {
       wheelStyle: p.wheelStyle,
       spoilerStyle: p.spoilerStyle,
       headlightTint: p.headlightTint,
+      ...(p.customization ? { customization: p.customization } : {}),
       ready: p.ready,
       connected: p.connected,
       isHost: p.id === this.hostId,

@@ -52,7 +52,7 @@ test('capture all 9 Japanese touge visual acceptance screenshots', async ({ brow
     await expect(pageB.getByTestId('lobby-room-code')).toHaveText(roomCode);
 
     await pageB.getByRole('button', { name: 'Kage' }).click();
-    await pageB.getByRole('button', { name: 'Select color #D92C32' }).click();
+    await pageB.getByTestId('swatch-championship-red').click();
     await pageA.getByTestId('laps-btn-1').click();
     await pageA.getByTestId('ready-btn').click();
     await pageB.getByTestId('ready-btn').click();

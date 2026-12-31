@@ -23,6 +23,7 @@ export function MultiplayerMenu() {
   const wheelStyle = useAppStore((s) => s.wheelStyle);
   const spoilerStyle = useAppStore((s) => s.spoilerStyle);
   const headlightTint = useAppStore((s) => s.headlightTint);
+  const customization = useAppStore((s) => s.customization);
   const connectionStatus = useAppStore((s) => s.connectionStatus);
   const pendingInviteCode = useAppStore((s) => s.pendingInviteCode);
   const setNickname = useAppStore((s) => s.setNickname);
@@ -97,6 +98,7 @@ export function MultiplayerMenu() {
         wheelStyle,
         spoilerStyle,
         headlightTint,
+        customization,
         visibility,
         roomName: roomName.trim() || `${validNick}'s Pass`,
       },
@@ -141,6 +143,7 @@ export function MultiplayerMenu() {
         wheelStyle,
         spoilerStyle,
         headlightTint,
+        customization,
         asSpectator,
       },
       (res) => {

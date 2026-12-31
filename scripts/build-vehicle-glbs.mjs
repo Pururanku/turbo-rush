@@ -675,6 +675,13 @@ function buildVehicleScene(bp, highDetail = true) {
   // Material bucket mesh accumulators on Chassis
   const buckets = {
     paint: createEmptyMeshData(),
+    zoneRoof: createEmptyMeshData(),
+    zoneHood: createEmptyMeshData(),
+    zoneFrontBumper: createEmptyMeshData(),
+    zoneRearBumper: createEmptyMeshData(),
+    zoneSideSkirts: createEmptyMeshData(),
+    zoneMirrors: createEmptyMeshData(),
+    zoneMirrorsTrim: createEmptyMeshData(),
     carbon: createEmptyMeshData(),
     darkTrim: createEmptyMeshData(),
     chrome: createEmptyMeshData(),
@@ -686,7 +693,12 @@ function buildVehicleScene(bp, highDetail = true) {
     reverseLight: createEmptyMeshData(),
     interior: createEmptyMeshData(),
     interiorAccent: createEmptyMeshData(),
-    plate: createEmptyMeshData(),
+    plateFront: createEmptyMeshData(),
+    plateRear: createEmptyMeshData(),
+    splitterStock: createEmptyMeshData(),
+    diffuserStock: createEmptyMeshData(),
+    exhaustStockChrome: createEmptyMeshData(),
+    exhaustStockDark: createEmptyMeshData(),
     // Customizer toggles
     vinylTwoToneDark: createEmptyMeshData(),
     vinylTwoToneAccent: createEmptyMeshData(),
@@ -705,14 +717,109 @@ function buildVehicleScene(bp, highDetail = true) {
     steeringWheel: createEmptyMeshData(),
   };
 
-  // ══════════════════ 1. MAIN SCULPTED BODY SHELL ══════════════════
-  // Note: r advances -Z -> +Z and p advances bottom -> side (+X) -> top,
-  // so flipRight = true produces strictly outward-pointing (+X, +Y) normals!
+  // ══════════════════ 1. MAIN SCULPTED MULTI-ZONE BODY SHELL ══════════════════
+  // Compute continuous smooth vertex normals ONCE across the entire unified lofted body
+  // (and weld centerline X=0 normals horizontally to nx=0) BEFORE partitioning triangles into
+  // paintable zones (Hood, Front/Rear Bumpers, Side Skirts, Chassis_Paint). This eliminates
+  // per-slice faceting and guarantees liquid-smooth automotive reflections across every panel!
   const zs = buildStationZs(bp, highDetail);
   const bodyRings = zs.map((z) => evalBodyCrossSection(bp, z, 0));
-  appendMirroredLoft(buckets.paint, bodyRings, true);
+  const leftBodyRings = bodyRings.map((ring) => ring.map(([x, y, z]) => [-x, y, z]));
+  const frontBumperZ = bp.frontAxleZ + bp.wheelRadius + 0.08;
+  const rearBumperZ = bp.rearAxleZ - bp.wheelRadius - 0.08;
+  const hoodStartZ = bp.cabin.frontBaseZ - 0.04;
+  const skirtStartZ = bp.rearAxleZ + bp.wheelRadius + 0.07;
+  const skirtEndZ = bp.frontAxleZ - bp.wheelRadius - 0.07;
 
-  // Close front & rear bumper caps smoothly (outward-facing rounded bumper nose & tail)
+  const fullGeoR = buildLoftGeo(bodyRings, false, true);
+  const fullGeoL = buildLoftGeo(leftBodyRings, false, false);
+
+  // Enforce symmetric horizontal tangent across the X=0 spine (p=0 bottom & p=nP-1 top center)
+  const nR = bodyRings.length;
+  const nP = bodyRings[0].length;
+  for (const geo of [fullGeoR, fullGeoL]) {
+    const nAttr = geo.getAttribute('normal');
+    const pAttr = geo.getAttribute('position');
+    for (let i = 0; i < pAttr.count; i++) {
+      if (Math.abs(pAttr.getX(i)) < 1e-4) {
+        const ny = nAttr.getY(i);
+        const nz = nAttr.getZ(i);
+        const len = Math.hypot(ny, nz) || 1;
+        nAttr.setXYZ(i, 0, ny / len, nz / len);
+      }
+    }
+    nAttr.needsUpdate = true;
+  }
+
+  // Copy pre-smoothed indexed vertices & quads from fullGeoR/fullGeoL into each zone bucket
+  const zoneVertMapsR = new Map();
+  const zoneVertMapsL = new Map();
+  const copySmoothQuad = (bucket, geo, vMap, a, b, c, d, flipWinding) => {
+    const posAttr = geo.getAttribute('position');
+    const normAttr = geo.getAttribute('normal');
+    const uvAttr = geo.getAttribute('uv');
+    const getVert = (origIdx) => {
+      let mapped = vMap.get(origIdx);
+      if (mapped === undefined) {
+        mapped = bucket.positions.length / 3;
+        bucket.positions.push(posAttr.getX(origIdx), posAttr.getY(origIdx), posAttr.getZ(origIdx));
+        bucket.normals.push(normAttr.getX(origIdx), normAttr.getY(origIdx), normAttr.getZ(origIdx));
+        bucket.uvs.push(uvAttr.getX(origIdx), uvAttr.getY(origIdx));
+        vMap.set(origIdx, mapped);
+      }
+      return mapped;
+    };
+    const ia = getVert(a);
+    const ib = getVert(b);
+    const ic = getVert(c);
+    const id = getVert(d);
+    if (!flipWinding) {
+      bucket.indices.push(ia, ic, ib, ib, ic, id);
+    } else {
+      bucket.indices.push(ia, ib, ic, ib, id, ic);
+    }
+  };
+  const emitCellToBucket = (bucket, r, p) => {
+    let mapR = zoneVertMapsR.get(bucket);
+    if (!mapR) {
+      mapR = new Map();
+      zoneVertMapsR.set(bucket, mapR);
+    }
+    let mapL = zoneVertMapsL.get(bucket);
+    if (!mapL) {
+      mapL = new Map();
+      zoneVertMapsL.set(bucket, mapL);
+    }
+    const a = r * nP + p;
+    const b = r * nP + (p + 1);
+    const c = (r + 1) * nP + p;
+    const d = (r + 1) * nP + (p + 1);
+    copySmoothQuad(bucket, fullGeoR, mapR, a, b, c, d, true);
+    copySmoothQuad(bucket, fullGeoL, mapL, a, b, c, d, false);
+  };
+
+  for (let r = 0; r < nR - 1; r++) {
+    const zMid = (zs[r] + zs[r + 1]) * 0.5;
+    const isSkirt = zMid > skirtStartZ && zMid < skirtEndZ;
+    const isHood = zMid >= hoodStartZ && zMid < frontBumperZ;
+    for (let p = 0; p < nP - 1; p++) {
+      let target;
+      if (zMid >= frontBumperZ) {
+        target = buckets.zoneFrontBumper;
+      } else if (zMid <= rearBumperZ) {
+        target = buckets.zoneRearBumper;
+      } else if (p < 3) {
+        target = isSkirt ? buckets.zoneSideSkirts : buckets.paint;
+      } else if (p < 8) {
+        target = buckets.paint;
+      } else {
+        target = isHood ? buckets.zoneHood : buckets.paint;
+      }
+      emitCellToBucket(target, r, p);
+    }
+  }
+
+  // Close front & rear bumper caps smoothly (assigned to Zone_FrontBumper / Zone_RearBumper!)
   for (const isFront of [true, false]) {
     const endIdx = isFront ? bodyRings.length - 1 : 0;
     const endRing = bodyRings[endIdx];
@@ -723,7 +830,7 @@ function buildVehicleScene(bp, highDetail = true) {
       endRing.map((pt) => [pt[0] * 0.55, lerp(pt[1], capCenterY, 0.35), lerp(pt[2], zTip, 0.72)]),
       endRing.map(() => [0, capCenterY, zTip]),
     ];
-    appendMirroredLoft(buckets.paint, capRings, isFront);
+    appendMirroredLoft(isFront ? buckets.zoneFrontBumper : buckets.zoneRearBumper, capRings, isFront);
   }
 
   // Dark recessed wheel-well inner tubs safely tucked inside each wheel arch (never poke through hood!)
@@ -822,7 +929,7 @@ function buildVehicleScene(bp, highDetail = true) {
         [0, yEdge + cab.roofCrown, z],
       ]);
     }
-    appendMirroredLoft(buckets.paint, roofRings, true);
+    appendMirroredLoft(buckets.zoneRoof, roofRings, true);
 
     // 3b. Curved transparent front windshield
     const nWs = highDetail ? 8 : 4;
@@ -1053,7 +1160,7 @@ function buildVehicleScene(bp, highDetail = true) {
       [x, 0.225, zc],
       [x, 0.225, zc - 0.24],
     ]);
-    appendMirroredLoft(buckets.carbon, splitRings, false);
+    appendMirroredLoft(buckets.splitterStock, splitRings, false);
 
     // Recessed front lower bumper air intake cavity + metallic finned front-mount intercooler!
     addTransformed(buckets.darkTrim, new THREE.BoxGeometry(fm.halfW * 1.18, 0.21, 0.12), [0, 0.34, halfL - 0.02]);
@@ -1066,8 +1173,9 @@ function buildVehicleScene(bp, highDetail = true) {
     for (const side of [-1, 1]) {
       addTransformed(buckets.darkTrim, new THREE.BoxGeometry(0.24, 0.13, 0.08), [side * fm.halfW * 0.72, 0.34, halfL - 0.06], [0, side * -0.26, 0]);
     }
-    // Front Japanese vanity license plate (slightly offset JDM style)
-    addTransformed(buckets.plate, new THREE.BoxGeometry(0.34, 0.15, 0.02), [fm.halfW * 0.22, 0.36, halfL + 0.055], [0, 0.08, 0]);
+    // Front Japanese vanity license plate (outward UV-mapped plane for custom plateText!)
+    addTransformed(buckets.darkTrim, new THREE.BoxGeometry(0.35, 0.16, 0.018), [fm.halfW * 0.22, 0.36, halfL + 0.052], [0, 0.08, 0]);
+    addTransformed(buckets.plateFront, new THREE.PlaneGeometry(0.34, 0.15), [fm.halfW * 0.22, 0.36, halfL + 0.065], [0, 0.08, 0]);
 
     // Multi-Element Headlight Assemblies
     if (bp.hasPopUpLights) {
@@ -1129,7 +1237,7 @@ function buildVehicleScene(bp, highDetail = true) {
         [[0.0, bp.hoodY + 0.13, halfL * 0.62], [0.30, bp.hoodY + 0.11, halfL * 0.62]],
         [[0.0, bp.hoodY + 0.03, halfL * 0.64], [0.30, bp.hoodY + 0.02, halfL * 0.64]],
       ];
-      appendMirroredLoft(buckets.paint, scoopRings, false);
+      appendMirroredLoft(buckets.zoneHood, scoopRings, false);
       addTransformed(buckets.darkTrim, new THREE.BoxGeometry(0.56, 0.08, 0.05), [0, bp.hoodY + 0.085, halfL * 0.63]);
     }
   }
@@ -1143,9 +1251,9 @@ function buildVehicleScene(bp, highDetail = true) {
     // Smoked dark rear taillight garnish panel across trunk
     addTransformed(buckets.darkTrim, new THREE.BoxGeometry(rm.halfW * 1.66, 0.19, 0.06), [0, tailY, tailZ + 0.02]);
 
-    // Recessed rear license plate well + crisp Japanese touge rear plate!
+    // Recessed rear license plate well + UV-mapped rear vanity plate (facing -Z!)
     addTransformed(buckets.darkTrim, new THREE.BoxGeometry(0.48, 0.21, 0.05), [0, 0.46, tailZ + 0.015]);
-    addTransformed(buckets.plate, new THREE.BoxGeometry(0.40, 0.17, 0.02), [0, 0.46, tailZ - 0.015]);
+    addTransformed(buckets.plateRear, new THREE.PlaneGeometry(0.40, 0.17), [0, 0.46, tailZ - 0.022], [0, Math.PI, 0]);
 
     // Vehicle-specific Multi-Element Taillights (iconic rear recognition in chase camera!)
     if (bp.taillightStyle === 'quad-ring') {
@@ -1186,13 +1294,13 @@ function buildVehicleScene(bp, highDetail = true) {
     // Center high-mount LED 3rd brake light strip
     addTransformed(buckets.brakeLight, new THREE.BoxGeometry(0.28, 0.024, 0.025), [0, bp.trunkY + 0.025, -halfL + 0.14]);
 
-    // Multi-fin carbon-fiber aerodynamic rear diffuser!
-    addTransformed(buckets.carbon, new THREE.BoxGeometry(rm.halfW * 1.62, 0.16, 0.22), [0, 0.24, tailZ + 0.08]);
+    // Multi-fin carbon-fiber aerodynamic rear diffuser (toggled when aftermarket diffuser equipped!)
+    addTransformed(buckets.diffuserStock, new THREE.BoxGeometry(rm.halfW * 1.62, 0.16, 0.22), [0, 0.24, tailZ + 0.08]);
     for (const fx of [-0.46, -0.16, 0.16, 0.46]) {
-      addTransformed(buckets.carbon, new THREE.BoxGeometry(0.032, 0.15, 0.24), [fx, 0.22, tailZ + 0.05], [0.16, 0, 0]);
+      addTransformed(buckets.diffuserStock, new THREE.BoxGeometry(0.032, 0.15, 0.24), [fx, 0.22, tailZ + 0.05], [0.16, 0, 0]);
     }
 
-    // Angled polished stainless/titanium muffler canisters with dark hollow inner bores!
+    // Angled polished stainless/titanium muffler canisters with dark hollow inner bores (toggleable for aftermarket exhausts!)
     const exhaustXs = bp.hasQuadExhaust
       ? [-0.62, -0.44, 0.44, 0.62]
       : bp.hasDualExhaust
@@ -1200,13 +1308,13 @@ function buildVehicleScene(bp, highDetail = true) {
         : [0.54];
     for (const ex of exhaustXs) {
       addTransformed(
-        buckets.chrome,
+        buckets.exhaustStockChrome,
         new THREE.CylinderGeometry(0.058, 0.068, 0.24, 14),
         [ex, 0.23, tailZ - 0.04],
         [Math.PI / 2, 0, ex > 0 ? 0.06 : -0.06],
       );
       addTransformed(
-        buckets.darkTrim,
+        buckets.exhaustStockDark,
         new THREE.CylinderGeometry(0.044, 0.044, 0.04, 12),
         [ex, 0.23, tailZ - 0.145],
         [Math.PI / 2, 0, ex > 0 ? 0.06 : -0.06],
@@ -1221,23 +1329,23 @@ function buildVehicleScene(bp, highDetail = true) {
     for (const side of [-1, 1]) {
       // Angled mirror stalk
       addTransformed(
-        buckets.darkTrim,
+        buckets.zoneMirrorsTrim,
         new THREE.CylinderGeometry(0.016, 0.022, 0.12, 8),
         [side * (mirM.halfW * 0.94), mirM.beltY + 0.04, mirZ],
         [0, 0, side * -0.82],
       );
-      // Aerodynamic teardrop mirror housing (elongated sculpted ellipsoid!)
+      // Aerodynamic teardrop mirror housing (elongated sculpted ellipsoid -> Zone_Mirrors!)
       const podGeo = new THREE.SphereGeometry(0.068, 12, 10);
       podGeo.scale(1.45, 0.78, 1.15);
       addTransformed(
-        buckets.paint,
+        buckets.zoneMirrors,
         podGeo,
         [side * (mirM.halfW * 1.03), mirM.beltY + 0.085, mirZ - 0.01],
         [0, side * -0.15, 0],
       );
       // Reflective rear-facing mirror glass
       addTransformed(
-        buckets.chrome,
+        buckets.zoneMirrorsTrim,
         new THREE.BoxGeometry(0.14, 0.075, 0.012),
         [side * (mirM.halfW * 1.03), mirM.beltY + 0.085, mirZ - 0.082],
         [0, side * -0.15, 0],
@@ -1375,9 +1483,11 @@ function buildVehicleScene(bp, highDetail = true) {
     const barrelData = createEmptyMeshData();
     appendGeometry(barrelData, barrelGeo);
 
-    // Center hub + lug nuts on outer face (sideSign = +1 left/+X, -1 right/-X)
+    // Center hub + lug nuts (Mat_RimCap center cap + Mat_RimSpoke hub face)
     const hubData = createEmptyMeshData();
-    addTransformed(hubData, new THREE.CylinderGeometry(rimR * 0.28, rimR * 0.30, W * 0.35, highDetail ? 14 : 8), [sideSign * hw * 0.34, 0, 0], [0, 0, Math.PI / 2]);
+    const capData = createEmptyMeshData();
+    addTransformed(hubData, new THREE.CylinderGeometry(rimR * 0.28, rimR * 0.30, W * 0.32, highDetail ? 14 : 8), [sideSign * hw * 0.32, 0, 0], [0, 0, Math.PI / 2]);
+    addTransformed(capData, new THREE.CylinderGeometry(rimR * 0.14, rimR * 0.15, 0.035, highDetail ? 14 : 8), [sideSign * (hw * 0.52), 0, 0], [0, 0, Math.PI / 2]);
     if (highDetail) {
       for (let l = 0; l < 5; l++) {
         const a = (l / 5) * Math.PI * 2;
@@ -1390,16 +1500,22 @@ function buildVehicleScene(bp, highDetail = true) {
       }
     }
 
-    // 4 Sculpted Concave Alloy Rim Spoke Variants (toggled cleanly by wheelStyle!)
-    const buildSpokeSet = (count, spokeWidth, dishDepth, ySplit = false) => {
+    // 8 Distinct Sculpted Concave JDM Alloy Wheel Spoke Designs (all share Mat_RimSpoke for live finish/color!)
+    const buildSpokeSet = (count, spokeWidth, dishDepth, opts = {}) => {
+      const { ySplit = false, splitAngle = 0.14, innerRing = false, twinParallel = false } = opts;
       const d = createEmptyMeshData();
-      const xOuter = sideSign * (hw * (0.78 - dishDepth));
-      const xInner = sideSign * (hw * (0.48 - dishDepth * 0.6));
+      const xOuter = sideSign * (hw * (0.80 - dishDepth));
+      const xInner = sideSign * (hw * (0.48 - dishDepth * 0.62));
       for (let i = 0; i < count; i++) {
         const baseA = (i / count) * Math.PI * 2;
-        const subAngles = ySplit ? [baseA - 0.14, baseA + 0.14] : [baseA];
+        const subAngles = ySplit
+          ? [baseA - splitAngle, baseA + splitAngle]
+          : twinParallel
+            ? [baseA - 0.1, baseA + 0.1]
+            : [baseA];
         for (const a of subAngles) {
-          const p0 = new THREE.Vector3(xInner, Math.cos(baseA) * rimR * 0.22, Math.sin(baseA) * rimR * 0.22);
+          const aStart = twinParallel ? a : baseA;
+          const p0 = new THREE.Vector3(xInner, Math.cos(aStart) * rimR * 0.22, Math.sin(aStart) * rimR * 0.22);
           const p1 = new THREE.Vector3(xOuter, Math.cos(a) * rimR * 0.92, Math.sin(a) * rimR * 0.92);
           const dir = new THREE.Vector3().subVectors(p1, p0);
           const mid = new THREE.Vector3().addVectors(p0, p1).multiplyScalar(0.5);
@@ -1409,13 +1525,25 @@ function buildVehicleScene(bp, highDetail = true) {
           appendGeometry(d, spGeo, mat);
         }
       }
+      if (innerRing) {
+        addTransformed(
+          d,
+          new THREE.TorusGeometry(rimR * 0.56, 0.016, 8, 22),
+          [sideSign * (hw * (0.64 - dishDepth * 0.7)), 0, 0],
+          [0, Math.PI / 2, 0],
+        );
+      }
       return d;
     };
 
-    const rim5Spoke = buildSpokeSet(5, 0.056, 0.05, false);
-    const rimMesh = highDetail ? buildSpokeSet(7, 0.028, 0.08, true) : rim5Spoke;
-    const rimDeepDish = highDetail ? buildSpokeSet(6, 0.044, 0.34, false) : rim5Spoke;
-    const rimRallyGold = highDetail ? buildSpokeSet(6, 0.052, 0.06, false) : rim5Spoke;
+    const rim5Spoke = buildSpokeSet(5, 0.056, 0.05);
+    const rim6Spoke = highDetail ? buildSpokeSet(6, 0.058, 0.11) : rim5Spoke;
+    const rimMultiSpoke = highDetail ? buildSpokeSet(10, 0.028, 0.06) : rim5Spoke;
+    const rimMesh = highDetail ? buildSpokeSet(7, 0.025, 0.09, { ySplit: true, splitAngle: 0.15 }) : rim5Spoke;
+    const rimDeepDish = highDetail ? buildSpokeSet(5, 0.036, 0.36, { twinParallel: true }) : rim5Spoke;
+    const rimForged = highDetail ? buildSpokeSet(5, 0.026, 0.08, { ySplit: true, splitAngle: 0.18 }) : rim5Spoke;
+    const rimRetroJdm = highDetail ? buildSpokeSet(8, 0.046, 0.18, { innerRing: true }) : rim5Spoke;
+    const rimRallyGold = highDetail ? buildSpokeSet(6, 0.062, 0.04, { innerRing: true }) : rim5Spoke;
 
     // 9c. Stationary Ventilated Brake Rotor Disc + Painted 4-Piston Brake Caliper
     const rotorData = createEmptyMeshData();
@@ -1431,7 +1559,22 @@ function buildVehicleScene(bp, highDetail = true) {
       );
     }
 
-    return { tireData, barrelData, hubData, rim5Spoke, rimMesh, rimDeepDish, rimRallyGold, rotorData, caliperData };
+    return {
+      tireData,
+      barrelData,
+      hubData,
+      capData,
+      rim5Spoke,
+      rim6Spoke,
+      rimMultiSpoke,
+      rimMesh,
+      rimDeepDish,
+      rimForged,
+      rimRetroJdm,
+      rimRallyGold,
+      rotorData,
+      caliperData,
+    };
   };
 
   const wheelLeft = buildWheelMeshes(1);
@@ -1478,6 +1621,15 @@ function exportVehicleToGlb(vehicleScene, outPath) {
     { name: 'Mat_RimGold', pbrMetallicRoughness: { baseColorFactor: [0.89, 0.68, 0.26, 1], metallicFactor: 0.86, roughnessFactor: 0.22 } }, // 17
     { name: 'Mat_BrakeRotor', pbrMetallicRoughness: { baseColorFactor: [0.62, 0.64, 0.68, 1], metallicFactor: 0.82, roughnessFactor: 0.34 } }, // 18
     { name: 'Mat_Caliper', pbrMetallicRoughness: { baseColorFactor: [...bp.caliperColor, 1], metallicFactor: 0.52, roughnessFactor: 0.28 } }, // 19
+    { name: 'Mat_RimLip', pbrMetallicRoughness: { baseColorFactor: [0.85, 0.88, 0.92, 1], metallicFactor: 0.92, roughnessFactor: 0.16 } }, // 20
+    { name: 'Mat_RimCap', pbrMetallicRoughness: { baseColorFactor: [0.10, 0.11, 0.14, 1], metallicFactor: 0.45, roughnessFactor: 0.35 } }, // 21
+    { name: 'Mat_ZoneRoof', pbrMetallicRoughness: { baseColorFactor: [0.95, 0.94, 0.92, 1], metallicFactor: 0.42, roughnessFactor: 0.22 } }, // 22
+    { name: 'Mat_ZoneHood', pbrMetallicRoughness: { baseColorFactor: [0.95, 0.94, 0.92, 1], metallicFactor: 0.42, roughnessFactor: 0.22 } }, // 23
+    { name: 'Mat_ZoneFrontBumper', pbrMetallicRoughness: { baseColorFactor: [0.95, 0.94, 0.92, 1], metallicFactor: 0.42, roughnessFactor: 0.22 } }, // 24
+    { name: 'Mat_ZoneRearBumper', pbrMetallicRoughness: { baseColorFactor: [0.95, 0.94, 0.92, 1], metallicFactor: 0.42, roughnessFactor: 0.22 } }, // 25
+    { name: 'Mat_ZoneSideSkirts', pbrMetallicRoughness: { baseColorFactor: [0.95, 0.94, 0.92, 1], metallicFactor: 0.42, roughnessFactor: 0.22 } }, // 26
+    { name: 'Mat_ZoneMirrors', pbrMetallicRoughness: { baseColorFactor: [0.95, 0.94, 0.92, 1], metallicFactor: 0.42, roughnessFactor: 0.22 } }, // 27
+    { name: 'Mat_ZoneSpoiler', pbrMetallicRoughness: { baseColorFactor: [0.95, 0.94, 0.92, 1], metallicFactor: 0.42, roughnessFactor: 0.22 } }, // 28
   ];
 
   const bufferChunks = [];
@@ -1562,15 +1714,35 @@ function exportVehicleToGlb(vehicleScene, outPath) {
     return nodeIdx;
   }
 
-  // Chassis sub-nodes (all named clearly for runtime customization & animation!)
+  // Chassis sub-nodes (all named clearly for multi-zone painting, customization & animation!)
   const chassisChildren = [];
   chassisChildren.push(addMeshNode('Chassis_Paint', [addPrimitive(buckets.paint, 0)]));
+  chassisChildren.push(addMeshNode('Zone_Roof', [addPrimitive(buckets.zoneRoof, 22)]));
+  chassisChildren.push(addMeshNode('Zone_Hood', [addPrimitive(buckets.zoneHood, 23)]));
+  chassisChildren.push(addMeshNode('Zone_FrontBumper', [addPrimitive(buckets.zoneFrontBumper, 24)]));
+  chassisChildren.push(addMeshNode('Zone_RearBumper', [addPrimitive(buckets.zoneRearBumper, 25)]));
+  chassisChildren.push(addMeshNode('Zone_SideSkirts', [addPrimitive(buckets.zoneSideSkirts, 26)]));
+  chassisChildren.push(
+    addMeshNode('Mirrors_Stock', [
+      addPrimitive(buckets.zoneMirrors, 27),
+      addPrimitive(buckets.zoneMirrorsTrim, 2),
+    ]),
+  );
   chassisChildren.push(
     addMeshNode('Chassis_Trim', [
       addPrimitive(buckets.carbon, 1),
       addPrimitive(buckets.darkTrim, 2),
       addPrimitive(buckets.chrome, 3),
-      addPrimitive(buckets.plate, 12),
+    ]),
+  );
+  chassisChildren.push(addMeshNode('Plate_Front', [addPrimitive(buckets.plateFront, 12)]));
+  chassisChildren.push(addMeshNode('Plate_Rear', [addPrimitive(buckets.plateRear, 12)]));
+  chassisChildren.push(addMeshNode('Splitter_Stock', [addPrimitive(buckets.splitterStock, 1)]));
+  chassisChildren.push(addMeshNode('Diffuser_Stock', [addPrimitive(buckets.diffuserStock, 1)]));
+  chassisChildren.push(
+    addMeshNode('Exhaust_Stock', [
+      addPrimitive(buckets.exhaustStockChrome, 3),
+      addPrimitive(buckets.exhaustStockDark, 2),
     ]),
   );
   chassisChildren.push(addMeshNode('Glass_Tinted', [addPrimitive(buckets.glass, 4)]));
@@ -1612,21 +1784,21 @@ function exportVehicleToGlb(vehicleScene, outPath) {
     ]),
   );
 
-  // Spoiler Toggle Nodes
+  // Spoiler Toggle Nodes (paintable via Mat_ZoneSpoiler or carbon!)
   chassisChildren.push(
     addMeshNode('Spoiler_Stock', [
-      addPrimitive(buckets.spoilerStockPaint, 0),
+      addPrimitive(buckets.spoilerStockPaint, 28),
       addPrimitive(buckets.spoilerStockDark, 2),
     ]),
   );
   chassisChildren.push(
     addMeshNode('Spoiler_GT', [
-      addPrimitive(buckets.spoilerGtCarbon, 1),
+      addPrimitive(buckets.spoilerGtCarbon, 28),
       addPrimitive(buckets.spoilerGtAccent, 13),
     ]),
   );
   chassisChildren.push(
-    addMeshNode('Spoiler_Ducktail', [addPrimitive(buckets.spoilerDucktailPaint, 0)]),
+    addMeshNode('Spoiler_Ducktail', [addPrimitive(buckets.spoilerDucktailPaint, 28)]),
   );
 
   // Articulated Pop-Up Headlights
@@ -1666,16 +1838,21 @@ function exportVehicleToGlb(vehicleScene, outPath) {
     ]);
     const tireNode = addMeshNode(`Tire_${wc.suffix}`, [
       addPrimitive(wc.wData.tireData, 15),
-      addPrimitive(wc.wData.barrelData, 16),
-      addPrimitive(wc.wData.hubData, 3),
+      addPrimitive(wc.wData.barrelData, 20), // Mat_RimLip
+      addPrimitive(wc.wData.hubData, 16), // Mat_RimAlloy (spokes & hub)
+      addPrimitive(wc.wData.capData, 21), // Mat_RimCap
     ]);
     const r5 = addMeshNode(`Rim_5Spoke_${wc.suffix}`, [addPrimitive(wc.wData.rim5Spoke, 16)]);
+    const r6 = addMeshNode(`Rim_6Spoke_${wc.suffix}`, [addPrimitive(wc.wData.rim6Spoke, 16)]);
+    const rMu = addMeshNode(`Rim_MultiSpoke_${wc.suffix}`, [addPrimitive(wc.wData.rimMultiSpoke, 16)]);
     const rM = addMeshNode(`Rim_Mesh_${wc.suffix}`, [addPrimitive(wc.wData.rimMesh, 16)]);
-    const rD = addMeshNode(`Rim_DeepDish_${wc.suffix}`, [addPrimitive(wc.wData.rimDeepDish, 3)]);
-    const rG = addMeshNode(`Rim_RallyGold_${wc.suffix}`, [addPrimitive(wc.wData.rimRallyGold, 17)]);
+    const rD = addMeshNode(`Rim_DeepDish_${wc.suffix}`, [addPrimitive(wc.wData.rimDeepDish, 16)]);
+    const rF = addMeshNode(`Rim_Forged_${wc.suffix}`, [addPrimitive(wc.wData.rimForged, 16)]);
+    const rR = addMeshNode(`Rim_RetroJdm_${wc.suffix}`, [addPrimitive(wc.wData.rimRetroJdm, 16)]);
+    const rG = addMeshNode(`Rim_RallyGold_${wc.suffix}`, [addPrimitive(wc.wData.rimRallyGold, 16)]);
 
     const wheelSpinIdx = nodes.length;
-    nodes.push({ name: `Wheel_${wc.suffix}`, children: [tireNode, r5, rM, rD, rG] });
+    nodes.push({ name: `Wheel_${wc.suffix}`, children: [tireNode, r5, r6, rMu, rM, rD, rF, rR, rG] });
 
     const hubPivotIdx = nodes.length;
     nodes.push({

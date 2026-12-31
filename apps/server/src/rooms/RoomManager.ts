@@ -10,6 +10,7 @@ import {
   type RoomVisibility,
   type SpoilerStyle,
   type VehicleColor,
+  type VehicleCustomization,
   type VehicleId,
   type VinylStyle,
   type WheelStyle,
@@ -26,6 +27,7 @@ export interface JoinArgs {
   wheelStyle?: WheelStyle;
   spoilerStyle?: SpoilerStyle;
   headlightTint?: HeadlightTint;
+  customization?: VehicleCustomization;
   visibility?: RoomVisibility;
   roomName?: string;
   asSpectator?: boolean;
@@ -99,6 +101,7 @@ export class RoomManager {
         wheelStyle: args.wheelStyle ?? '5-spoke',
         spoilerStyle: args.spoilerStyle ?? 'stock',
         headlightTint: args.headlightTint ?? 'warm',
+        customization: args.customization,
         ready: false,
         connected: true,
         rematch: false,
@@ -157,6 +160,7 @@ export class RoomManager {
       wheelStyle: args.wheelStyle ?? '5-spoke',
       spoilerStyle: args.spoilerStyle ?? 'stock',
       headlightTint: args.headlightTint ?? 'warm',
+      customization: args.customization,
       ready: false,
       connected: true,
       rematch: false,

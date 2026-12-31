@@ -31,6 +31,7 @@ import {
   type WheelStyle,
 } from '../constants/game';
 import { HANDLING_MODES, type HandlingMode } from '../constants/handling';
+import { isHexColor } from '../customization';
 import { MAX_INPUT_SEQ } from '../constants/network';
 import type { InputFrame } from '../types/input';
 import type { MatchSettings } from '../types/room';
@@ -111,7 +112,7 @@ export function isVehicleId(value: unknown): value is VehicleId {
 }
 
 export function isColor(value: unknown): value is VehicleColor {
-  return typeof value === 'string' && VALID_COLORS.has(value);
+  return isHexColor(value) || (typeof value === 'string' && VALID_COLORS.has(value));
 }
 
 export function isVinylStyle(value: unknown): value is VinylStyle {

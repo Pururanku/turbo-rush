@@ -5,6 +5,7 @@ import type {
   RaceResults,
   RacerProgress,
   SpoilerStyle,
+  VehicleCustomization,
   VehicleId,
   VinylStyle,
   WeatherType,
@@ -22,6 +23,7 @@ export interface RenderCarState {
   wheelStyle: WheelStyle;
   spoilerStyle: SpoilerStyle;
   headlightTint: HeadlightTint;
+  customization?: VehicleCustomization;
   isLocal: boolean;
   state: CarState;
   progress: RacerProgress;

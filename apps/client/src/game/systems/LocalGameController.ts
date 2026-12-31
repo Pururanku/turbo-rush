@@ -21,6 +21,7 @@ import {
   type TimeOfDay,
   type TrackId,
   type VehicleColor,
+  type VehicleCustomization,
   type VehicleId,
   type VinylStyle,
   type WeatherType,
@@ -49,6 +50,7 @@ export interface LocalRaceOptions {
   playerWheelStyle?: WheelStyle;
   playerSpoilerStyle?: SpoilerStyle;
   playerHeadlightTint?: HeadlightTint;
+  playerCustomization?: VehicleCustomization;
   botCount: number;
   input: KeyboardInput;
   onEvent?: (event: RaceEvent) => void;
@@ -65,6 +67,7 @@ interface EntrantMeta {
   wheelStyle: WheelStyle;
   spoilerStyle: SpoilerStyle;
   headlightTint: HeadlightTint;
+  customization?: VehicleCustomization;
   isBot: boolean;
   laneOffset: number;
   wheelSpin: number;
@@ -122,6 +125,7 @@ export class LocalGameController implements GameController {
       wheelStyle: opts.playerWheelStyle ?? '5-spoke',
       spoilerStyle: opts.playerSpoilerStyle ?? 'stock',
       headlightTint: opts.playerHeadlightTint ?? 'warm',
+      customization: opts.playerCustomization,
       isBot: false,
       laneOffset: 0,
       wheelSpin: 0,
@@ -187,6 +191,7 @@ export class LocalGameController implements GameController {
         wheelStyle: m.wheelStyle,
         spoilerStyle: m.spoilerStyle,
         headlightTint: m.headlightTint,
+        customization: m.customization,
         isLocal: !m.isBot,
       })),
     });
@@ -431,6 +436,7 @@ export class LocalGameController implements GameController {
         wheelStyle: meta.wheelStyle,
         spoilerStyle: meta.spoilerStyle,
         headlightTint: meta.headlightTint,
+        customization: meta.customization,
         isLocal: p.id === this.localPlayerId,
         state: interpState,
         progress: p.progress,

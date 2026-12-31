@@ -63,6 +63,7 @@ function OverlookScene() {
   const wheelStyle = useAppStore((s) => s.wheelStyle);
   const spoilerStyle = useAppStore((s) => s.spoilerStyle);
   const headlightTint = useAppStore((s) => s.headlightTint);
+  const customization = useAppStore((s) => s.customization);
   const reducedMotion = useSettingsStore((s) => s.reducedMotion);
   const renderStyle = useSettingsStore((s) => s.renderStyle);
 
@@ -273,6 +274,7 @@ function OverlookScene() {
           wheelStyle={wheelStyle}
           spoilerStyle={spoilerStyle}
           headlightTint={headlightTint}
+          customization={customization}
           isLocal={true}
           timeOfDay="midnight"
           renderStyle={renderStyle}
