@@ -15,6 +15,7 @@ import {
   type RoomState,
   type RoomVisibility,
   type SpoilerStyle,
+  type SteeringSettings,
   type VehicleColor,
   type VehicleCustomization,
   type VehicleId,
@@ -38,6 +39,7 @@ export interface RoomPlayer {
   spoilerStyle: SpoilerStyle;
   headlightTint: HeadlightTint;
   customization?: VehicleCustomization;
+  steering?: SteeringSettings;
   ready: boolean;
   connected: boolean;
   rematch: boolean;
@@ -418,6 +420,7 @@ export class Room {
       spoilerStyle: p.spoilerStyle,
       headlightTint: p.headlightTint,
       ...(p.customization ? { customization: p.customization } : {}),
+      ...(p.steering ? { steering: p.steering } : {}),
       ready: p.ready,
       connected: p.connected,
       isHost: p.id === this.hostId,

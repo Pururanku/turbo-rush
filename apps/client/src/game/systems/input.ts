@@ -121,7 +121,7 @@ export class KeyboardInput {
     }
   };
 
-  sample(seq: number, dt: number): InputFrame {
+  sample(seq: number, _dt: number): InputFrame {
     if (this.suppressed) {
       this.steerValue = 0;
       return {
@@ -141,17 +141,11 @@ export class KeyboardInput {
     const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
     const right = this.keys.has('KeyD') || this.keys.has('ArrowRight');
 
-    // Positive steer turns LEFT (+yaw)
+    // Emit clean raw keyboard intent (-1 | 0 | 1) so progressive engagement, release,
+    // direction-change, and speed-dependent steering run identically inside the shared
+    // deterministic simulation on both client prediction and authoritative server.
     const targetSteer = left && !right ? 1 : right && !left ? -1 : 0;
-    const ramp = 6 * dt;
-    if (this.steerValue < targetSteer) {
-      this.steerValue = Math.min(targetSteer, this.steerValue + ramp);
-    } else if (this.steerValue > targetSteer) {
-      this.steerValue = Math.max(targetSteer, this.steerValue - ramp);
-    }
-    if (Math.abs(targetSteer) === 0 && Math.abs(this.steerValue) < 0.05) {
-      this.steerValue = 0;
-    }
+    this.steerValue = targetSteer;
 
     return {
       seq,

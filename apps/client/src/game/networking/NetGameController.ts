@@ -28,6 +28,7 @@ import {
   type WeatherType,
 } from '@turbo-rush/shared';
 import type { MinimapDot, NearbyRacer, RaceHudState } from '../../stores/useRaceStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 import {
   ReplayRecorder,
   type RecordedReplay,
@@ -100,6 +101,8 @@ export class NetGameController implements GameController {
   private steerAngles = new Map<string, number>();
   private autopilot: boolean;
   private recorder: ReplayRecorder;
+  private unsubSteering: (() => void) | null = null;
+  private lastSyncedSteeringKey = '';
 
   // Measured network metrics
   private lastSnapTimeMs = 0;
@@ -174,8 +177,18 @@ export class NetGameController implements GameController {
     this.socket.on('race:results', this.onResults);
     this.socket.on('room:update', this.onRoomUpdate);
 
-    // Only active racers signal race:loaded; spectators passively observe
+    // Only active racers signal race:loaded & sync steering preferences; spectators passively observe
     if (!this.isSpectating) {
+      const initialSteering = useSettingsStore.getState().steering;
+      this.lastSyncedSteeringKey = JSON.stringify(initialSteering);
+      this.socket.emit('player:steering', { steering: initialSteering });
+      this.unsubSteering = useSettingsStore.subscribe((state) => {
+        const key = JSON.stringify(state.steering);
+        if (key !== this.lastSyncedSteeringKey) {
+          this.lastSyncedSteeringKey = key;
+          this.socket.emit('player:steering', { steering: state.steering });
+        }
+      });
       this.socket.emit('race:loaded');
     }
 
@@ -190,6 +203,10 @@ export class NetGameController implements GameController {
   }
 
   dispose(): void {
+    if (this.unsubSteering) {
+      this.unsubSteering();
+      this.unsubSteering = null;
+    }
     if (this.intervalId !== null) {
       window.clearInterval(this.intervalId);
       this.intervalId = null;
@@ -325,10 +342,12 @@ export class NetGameController implements GameController {
     let reconciled: CarState = { ...me.state };
     const frozen = me.progress.disconnected || me.progress.dnf;
     const slipTarget = this.estimateClientSlipstream(reconciled);
+    const localSteering = useSettingsStore.getState().steering;
     for (const f of this.pendingInputs) {
       reconciled = stepCar(reconciled, f, vehicle, this.track, TICK_DT, frozen, this.handlingMode, {
         weather: this.weather,
         slipstreamTarget: slipTarget,
+        steering: localSteering,
       }).state;
     }
 
@@ -414,6 +433,7 @@ export class NetGameController implements GameController {
       const myMeta = this.room.players.find((p) => p.id === this.localPlayerId);
       const vehicle = getVehicleDef(myMeta?.vehicleId ?? 'hachiro');
       const slipTarget = this.estimateClientSlipstream(this.predictedLocal);
+      const localSteering = useSettingsStore.getState().steering;
       this.predictedLocal = stepCar(
         this.predictedLocal,
         frame,
@@ -425,9 +445,10 @@ export class NetGameController implements GameController {
         {
           weather: this.weather,
           slipstreamTarget: slipTarget,
+          steering: localSteering,
         },
       ).state;
-      this.steerAngles.set(this.localPlayerId, frame.steer * 0.45);
+      this.steerAngles.set(this.localPlayerId, this.predictedLocal.steerInput * 0.45);
     } else if (this.raceStarted) {
       this.prevPredictedLocal = { ...this.predictedLocal };
     }

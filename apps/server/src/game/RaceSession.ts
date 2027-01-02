@@ -13,6 +13,7 @@ import {
   type RaceLoadPayload,
   type RaceResults,
   type Snapshot,
+  type SteeringSettings,
 } from '@turbo-rush/shared';
 import { RaceSimulation } from '@turbo-rush/shared';
 import type { Room } from '../rooms/Room';
@@ -67,6 +68,7 @@ export class RaceSession {
         vehicleId: p.vehicleId,
         color: p.color,
         slot,
+        steering: p.steering,
       })),
       room.code,
       room.settings.handlingMode,
@@ -203,6 +205,10 @@ export class RaceSession {
   queueInput(playerId: string, frame: InputFrame): boolean {
     if (this.room.phase !== 'racing' && this.room.phase !== 'finishing') return false;
     return this.sim.queueInput(playerId, frame);
+  }
+
+  updatePlayerSteering(playerId: string, steering: SteeringSettings): boolean {
+    return this.sim.setPlayerSteering(playerId, steering);
   }
 
   requestReset(playerId: string): boolean {

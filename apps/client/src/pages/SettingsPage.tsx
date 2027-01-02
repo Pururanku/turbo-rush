@@ -9,6 +9,7 @@ import {
 import { AudioSettingsPanel } from '../components/AudioSettingsPanel';
 import { Button } from '../components/Button';
 import { Panel } from '../components/Panel';
+import { SteeringSettingsPanel } from '../components/SteeringSettingsPanel';
 import { soundEngine } from '../game/systems/audio';
 import { useAppStore } from '../stores/useAppStore';
 import {
@@ -227,8 +228,12 @@ export function SettingsPage() {
             </div>
           </div>
 
-          {/* Solo Atmosphere, Camera & Audio */}
+          {/* Solo Atmosphere, Steering, Camera & Audio */}
           <div className="space-y-4 rounded-sm bg-[#F4F0E8]/5 p-4">
+            <div className="border-b border-[#F4F0E8]/12 pb-3">
+              <SteeringSettingsPanel showServerNotice />
+            </div>
+
             <div className="space-y-2">
               <div className="text-xs font-semibold uppercase tracking-wider text-[#E9AA54]">
                 Solo Handling Preset

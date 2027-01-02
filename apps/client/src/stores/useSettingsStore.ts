@@ -1,5 +1,14 @@
 import { create } from 'zustand';
-import type { HandlingMode, TimeOfDay, WeatherType } from '@turbo-rush/shared';
+import {
+  DEFAULT_STEERING_SETTINGS,
+  getSteeringPreset,
+  sanitizeSteeringSettings,
+  type HandlingMode,
+  type SteeringPresetId,
+  type SteeringSettings,
+  type TimeOfDay,
+  type WeatherType,
+} from '@turbo-rush/shared';
 import type {
   DynamicAudioRange,
   PlaylistSelection,
@@ -39,6 +48,7 @@ interface PersistedSettings extends GraphicsOptions {
   timeOfDay: TimeOfDay;
   weather: WeatherType;
   handlingMode: HandlingMode;
+  steering: SteeringSettings;
   skipRaceIntro: boolean;
   muteAll: boolean;
   masterVolume: number;
@@ -154,6 +164,7 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   timeOfDay: 'midnight',
   weather: 'clear',
   handlingMode: 'balanced',
+  steering: { ...DEFAULT_STEERING_SETTINGS },
   skipRaceIntro: false,
   muteAll: false,
   masterVolume: 0.85,
@@ -180,7 +191,11 @@ function loadSettings(): PersistedSettings {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<PersistedSettings>;
-      return { ...DEFAULT_SETTINGS, ...parsed };
+      return {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        steering: sanitizeSteeringSettings(parsed.steering),
+      };
     }
   } catch {
     // ignore storage errors
@@ -204,6 +219,9 @@ interface SettingsStore extends PersistedSettings {
   applyPreset: (preset: GraphicsPreset) => void;
   setRenderStyle: (style: RenderStyle) => void;
   updateSettings: (partial: Partial<PersistedSettings>) => void;
+  applySteeringPreset: (preset: SteeringPresetId) => void;
+  updateSteering: (partial: Partial<SteeringSettings>) => void;
+  resetSteering: () => void;
   setCameraMode: (mode: CameraMode) => void;
   cycleCameraMode: () => void;
   toggleDevOverlay: () => void;
@@ -240,6 +258,7 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     timeOfDay: s.timeOfDay,
     weather: s.weather,
     handlingMode: s.handlingMode,
+    steering: s.steering,
     skipRaceIntro: s.skipRaceIntro,
     muteAll: s.muteAll,
     masterVolume: s.masterVolume,
@@ -292,7 +311,27 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     } else if (typeof partial.ambientVolume === 'number' && partial.environmentVolume === undefined) {
       synced.environmentVolume = partial.ambientVolume;
     }
+    if (partial.steering) {
+      synced.steering = sanitizeSteeringSettings(partial.steering);
+    }
     set(synced);
+    saveSettings(extractPersisted(get()));
+  },
+  applySteeringPreset: (preset) => {
+    set({ steering: getSteeringPreset(preset) });
+    saveSettings(extractPersisted(get()));
+  },
+  updateSteering: (partial) => {
+    const merged = sanitizeSteeringSettings({
+      ...get().steering,
+      ...partial,
+      preset: 'custom',
+    });
+    set({ steering: merged });
+    saveSettings(extractPersisted(get()));
+  },
+  resetSteering: () => {
+    set({ steering: { ...DEFAULT_STEERING_SETTINGS } });
     saveSettings(extractPersisted(get()));
   },
   setCameraMode: (cameraMode) => set({ cameraMode }),

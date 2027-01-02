@@ -21,6 +21,7 @@ import {
   ackErr,
   ackOk,
   parseChatSend,
+  parsePlayerSteering,
   parsePlayerUpdate,
   parseReady,
   parseRoomCreate,
@@ -207,6 +208,7 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
         spoilerStyle: parsed.data.spoilerStyle,
         headlightTint: parsed.data.headlightTint,
         customization: parsed.data.customization,
+        steering: parsed.data.steering,
         asSpectator: parsed.data.asSpectator,
       });
       if (!joined.ok) {
@@ -351,6 +353,36 @@ export function registerSocketHandlers(ctx: HandlerContext, socket: IOSocket): v
       ctx.io.to(found.room.code).emit('room:update', found.room.toState());
     } catch (err) {
       logger.error('player:update error', err);
+    }
+  });
+
+  socket.on('player:steering', (payload, rawAck) => {
+    try {
+      const ack = safeAck(rawAck);
+      if (!limiter.allowRoom(ctx.clock.now())) {
+        ack?.(ackErr('RATE_LIMITED', 'Too many steering preference updates'));
+        return;
+      }
+      const found = ctx.roomManager.getRoomOfSocket(socket.id);
+      if (!found) {
+        ack?.(ackErr('NOT_IN_ROOM', 'Not in a room'));
+        return;
+      }
+      if (found.player.role !== 'racer') {
+        ack?.(ackErr('FORBIDDEN_ROLE', 'Spectators cannot update racer steering settings'));
+        return;
+      }
+      const parsed = parsePlayerSteering(payload);
+      if (!parsed.ok) {
+        ack?.(ackErr(parsed.code, parsed.message));
+        return;
+      }
+      found.player.steering = parsed.steering;
+      const session = ctx.sessions.get(found.room.code);
+      session?.updatePlayerSteering(found.player.id, parsed.steering);
+      ack?.(ackOk({ steering: parsed.steering }));
+    } catch (err) {
+      logger.error('player:steering error', err);
     }
   });
 

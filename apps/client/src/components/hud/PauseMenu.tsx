@@ -4,6 +4,7 @@ import { AudioSettingsPanel } from '../AudioSettingsPanel';
 import { Button } from '../Button';
 import { ControlsTable } from '../ControlsTable';
 import { Panel } from '../Panel';
+import { SteeringSettingsPanel } from '../SteeringSettingsPanel';
 import {
   useSettingsStore,
   type CameraMode,
@@ -262,6 +263,13 @@ export function PauseMenu({
 
           {activeTab === 'controls' && (
             <div className="space-y-3" data-testid="pause-panel-controls">
+              <div className="border-b border-[#F4F0E8]/12 pb-3">
+                <SteeringSettingsPanel
+                  compact
+                  showServerNotice={raceMode === 'multiplayer'}
+                />
+              </div>
+
               <div className="flex items-center justify-between">
                 <span className="font-semibold uppercase tracking-wider text-[#E9AA54]">
                   Keyboard Controls

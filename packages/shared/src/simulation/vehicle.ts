@@ -1,5 +1,12 @@
 import { WEATHER_PHYSICS, type WeatherType } from '../constants/game';
 import { getHandlingPreset, type HandlingMode } from '../constants/handling';
+import {
+  DEFAULT_STEERING_SETTINGS,
+  computeEffectiveSteerAngle,
+  sanitizeSteeringSettings,
+  stepProgressiveSteering,
+  type SteeringSettings,
+} from '../constants/steering';
 import { findActiveBoostPad, sampleTrackSurface } from '../tracks/query';
 import type { BuiltTrack } from '../tracks/buildTrack';
 import type { InputFrame } from '../types/input';
@@ -17,6 +24,7 @@ export interface StepCarEnv {
   weather?: WeatherType;
   slipstreamTarget?: number; // 0..1 precomputed from eligible leading cars
   controlledBrake?: boolean; // fair server braking fallback when disconnected
+  steering?: SteeringSettings; // server-validated progressive steering preferences
 }
 
 export interface StepCarResult {
@@ -235,6 +243,11 @@ export function stepCar(
   }
 
   const preset = getHandlingPreset(handlingMode);
+  const steerSettings = env?.steering
+    ? sanitizeSteeringSettings(env.steering)
+    : DEFAULT_STEERING_SETTINGS;
+  const handlingSteerRateScale =
+    handlingMode === 'assisted' ? 0.94 : handlingMode === 'expert' ? 1.06 : 1.0;
   const weather = env?.weather ?? 'clear';
   const wp = WEATHER_PHYSICS[weather] ?? WEATHER_PHYSICS.clear;
   const surfaceGripMult = clamp(
@@ -256,14 +269,8 @@ export function stepCar(
     (car.slipstream ?? 0) +
     (slipstreamTarget - (car.slipstream ?? 0)) * (1 - Math.exp(-dt * slipRate));
 
-  // Smooth steering input slightly inside physics so keyboard & network inputs transition cleanly
-  let steerInput = car.steerInput;
-  const steerStep = preset.steerSmoothRate * dt;
-  if (steerInput < targetSteer) {
-    steerInput = Math.min(targetSteer, steerInput + steerStep);
-  } else if (steerInput > targetSteer) {
-    steerInput = Math.max(targetSteer, steerInput - steerStep);
-  }
+  // Progressive steering state advances per substep inside the deterministic integration loop
+  let steerInput = clamp(car.steerInput, -1, 1);
 
   let x = car.x;
   let y = car.y;
@@ -426,6 +433,19 @@ export function stepCar(
     } else {
       slipAngle = 0;
     }
+
+    // Advance progressive steering state deterministically inside substep
+    // (separate engagement, release, direction-change, and drift-countersteer rates)
+    steerInput = stepProgressiveSteering(
+      steerInput,
+      targetSteer,
+      clamp(speed / vehicle.maxSpeed, 0, 1.15),
+      Math.abs(slipAngle),
+      vL,
+      subDt,
+      steerSettings,
+      handlingSteerRateScale,
+    );
 
     // 1. Longitudinal acceleration / braking / reverse + road slope gravity + weather/drivetrain
     let longAccel = gLong;
@@ -592,8 +612,16 @@ export function stepCar(
       yawRate += (targetRevYaw - yawRate) * (1 - Math.exp(-subDt * 8));
       latAccel = -vL * 6.5 + gLat * 0.35;
     } else {
-      const highSpeedSteerScale = 1 - 0.42 * clamp(speed / vehicle.maxSpeed, 0, 1);
-      const baseSteerAngle = steerInput * vehicle.maxSteerAngle * highSpeedSteerScale;
+      const { baseSteerAngle } = computeEffectiveSteerAngle(
+        steerInput,
+        vehicle.maxSteerAngle,
+        speedNorm,
+        absSlip,
+        rearGripState,
+        handbrake,
+        isCountersteering,
+        steerSettings,
+      );
 
       const selfAlign = clamp(-slipAngle * preset.countersteerAssist, -0.22, 0.22);
       const delta = clamp(baseSteerAngle + selfAlign, -vehicle.maxSteerAngle, vehicle.maxSteerAngle);

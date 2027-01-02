@@ -28,6 +28,7 @@ import {
   type WheelStyle,
 } from '@turbo-rush/shared';
 import type { MinimapDot, NearbyRacer, RaceHudState } from '../../stores/useRaceStore';
+import { useSettingsStore } from '../../stores/useSettingsStore';
 import {
   ReplayRecorder,
   type RecordedReplay,
@@ -170,6 +171,7 @@ export class LocalGameController implements GameController {
         vehicleId: m.vehicleId,
         color: m.color,
         slot: this.draftAutopilot ? (idx === 0 ? 2 : idx === 1 ? 0 : idx) : idx,
+        steering: !m.isBot ? useSettingsStore.getState().steering : undefined,
       })),
       'SOLO',
       opts.handlingMode,
@@ -348,6 +350,7 @@ export class LocalGameController implements GameController {
         autopilotLane = upcoming.side * (gutterCenter - localVeh.dimensions.trackHalfX);
       }
     }
+    this.sim.setPlayerSteering(this.localPlayerId, useSettingsStore.getState().steering);
     const localFrame = this.autopilot
       ? computeAutopilotInput(localCar, this.track, this.seq, autopilotLane)
       : this.input.sample(this.seq, TICK_DT);

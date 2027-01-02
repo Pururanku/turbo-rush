@@ -13,6 +13,7 @@ import type {
   WheelStyle,
 } from '../constants/game';
 import type { HandlingMode } from '../constants/handling';
+import type { SteeringSettings } from '../constants/steering';
 import type { VehicleCustomization } from '../customization';
 import type { VehicleId } from './vehicle';
 
@@ -54,6 +55,7 @@ export interface PlayerInfo {
   spoilerStyle: SpoilerStyle;
   headlightTint: HeadlightTint;
   customization?: VehicleCustomization;
+  steering?: SteeringSettings;
   ready: boolean;
   connected: boolean;
   isHost: boolean;

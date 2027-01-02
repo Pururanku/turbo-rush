@@ -1,5 +1,6 @@
 export * from './constants/game';
 export * from './constants/handling';
+export * from './constants/steering';
 export * from './constants/network';
 export * from './customization';
 export * from './types/vehicle';
