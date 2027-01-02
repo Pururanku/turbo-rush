@@ -5,7 +5,6 @@ import {
   RECONNECT_GRACE_MS,
   TICK_DT,
   computeAutopilotInput,
-  computeSlipstreamTarget,
   createInitialCarState,
   getVehicleDef,
   stepCar,
@@ -288,20 +287,14 @@ describe('RaceSession lifecycle with FakeClock', () => {
     for (let t = 0; t < 30 * 140 && room.phase !== 'results'; t++) {
       const ca = session.sim.getCarState(a.id)!;
       const cb = session.sim.getCarState(b.id)!;
-      const inA = computeAutopilotInput(ca, KUROYAMA_PEAK_DOWNHILL, t + 1, -3.5);
-      const inB = computeAutopilotInput(cb, KUROYAMA_PEAK_DOWNHILL, t + 1, 3.5);
+      const inA = computeAutopilotInput(ca, KUROYAMA_PEAK_DOWNHILL, t + 1, -2.0);
+      const inB = computeAutopilotInput(cb, KUROYAMA_PEAK_DOWNHILL, t + 1, 2.0);
       session.queueInput(a.id, inA);
       session.queueInput(b.id, inB);
       session.tickOnce();
 
       // Compare client prediction against server for first 60 ticks before any car-to-car bump
       if (t < 60) {
-        const slipTarget = computeSlipstreamTarget(
-          a.id,
-          predictedA,
-          [{ id: b.id, state: cb, eligibleLeader: true }],
-          room.settings.collisionMode,
-        );
         predictedA = stepCar(
           predictedA,
           inA,
@@ -310,7 +303,6 @@ describe('RaceSession lifecycle with FakeClock', () => {
           TICK_DT,
           false,
           room.settings.handlingMode,
-          { weather: room.settings.weather, slipstreamTarget: slipTarget },
         ).state;
         const srvA = session.sim.getCarState(a.id)!;
         expect(Math.hypot(predictedA.x - srvA.x, predictedA.y - srvA.y, predictedA.z - srvA.z)).toBeLessThan(0.001);

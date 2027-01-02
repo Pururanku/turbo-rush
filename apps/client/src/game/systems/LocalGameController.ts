@@ -5,6 +5,7 @@ import {
   VEHICLE_COLORS,
   VEHICLE_LIST,
   computeAutopilotInput,
+  computeOriginalEffectiveSteerAngle,
   getTrack,
   getVehicleDef,
   lerp,
@@ -171,7 +172,6 @@ export class LocalGameController implements GameController {
         vehicleId: m.vehicleId,
         color: m.color,
         slot: this.draftAutopilot ? (idx === 0 ? 2 : idx === 1 ? 0 : idx) : idx,
-        steering: !m.isBot ? useSettingsStore.getState().steering : undefined,
       })),
       'SOLO',
       opts.handlingMode,
@@ -350,10 +350,10 @@ export class LocalGameController implements GameController {
         autopilotLane = upcoming.side * (gutterCenter - localVeh.dimensions.trackHalfX);
       }
     }
-    this.sim.setPlayerSteering(this.localPlayerId, useSettingsStore.getState().steering);
+    const personalSensitivity = useSettingsStore.getState().steeringSensitivity;
     const localFrame = this.autopilot
       ? computeAutopilotInput(localCar, this.track, this.seq, autopilotLane)
-      : this.input.sample(this.seq, TICK_DT);
+      : this.input.sample(this.seq, TICK_DT, personalSensitivity);
     this.sim.queueInput(this.localPlayerId, localFrame);
 
     for (const m of this.metas) {
@@ -553,6 +553,19 @@ export class LocalGameController implements GameController {
       frontGrip: local.state.frontGrip,
       rearGrip: local.state.rearGrip,
       steerInput: local.state.steerInput,
+      rawSteerInput: this.input.getLastRawSteer(),
+      processedSteerInput: this.input.getLastProcessedSteer(),
+      effectiveSteerAngleDeg:
+        (computeOriginalEffectiveSteerAngle(
+          local.state.steerInput,
+          vehicle.maxSteerAngle,
+          speedMs,
+          vehicle.maxSpeed,
+        ) *
+          180) /
+        Math.PI,
+      physicsTickMs: TICK_DT * 1000,
+      reconcileHz: 0,
       driftFactor: local.state.driftFactor,
       handbrakeActive: local.state.handbrakeActive,
       stabilizationApplied: local.state.stabilizationApplied,

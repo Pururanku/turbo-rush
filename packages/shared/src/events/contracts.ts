@@ -12,7 +12,6 @@ import type {
   WheelStyle,
 } from '../constants/game';
 import type { HandlingMode } from '../constants/handling';
-import type { SteeringSettings } from '../constants/steering';
 import type { VehicleCustomization } from '../customization';
 import type { InputFrame } from '../types/input';
 import type { RaceEvent, RaceResults, Snapshot } from '../types/race';
@@ -60,7 +59,6 @@ export interface RoomCreatePayload {
   spoilerStyle?: SpoilerStyle;
   headlightTint?: HeadlightTint;
   customization?: VehicleCustomization;
-  steering?: SteeringSettings;
   visibility?: RoomVisibility;
   roomName?: string;
 }
@@ -75,7 +73,6 @@ export interface RoomJoinPayload {
   spoilerStyle?: SpoilerStyle;
   headlightTint?: HeadlightTint;
   customization?: VehicleCustomization;
-  steering?: SteeringSettings;
   asSpectator?: boolean;
 }
 
@@ -98,10 +95,6 @@ export interface PlayerUpdatePayload {
 
 export interface PlayerReadyPayload {
   ready: boolean;
-}
-
-export interface PlayerSteeringPayload {
-  steering: SteeringSettings;
 }
 
 export interface NetPingPayload {
@@ -181,10 +174,6 @@ export interface ClientToServerEvents {
   'player:ready': (
     payload: PlayerReadyPayload,
     ack: (res: Ack<RoomState>) => void,
-  ) => void;
-  'player:steering': (
-    payload: PlayerSteeringPayload,
-    ack?: (res: Ack<{ steering: SteeringSettings }>) => void,
   ) => void;
   'race:start': (ack: (res: Ack<{ started: true }>) => void) => void;
   'race:loaded': () => void;

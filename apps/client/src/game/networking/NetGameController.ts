@@ -2,6 +2,7 @@ import {
   COUNTDOWN_MS,
   TICK_DT,
   computeAutopilotInput,
+  computeOriginalEffectiveSteerAngle,
   computeSlipstreamTarget,
   createInitialCarState,
   createInitialProgress,
@@ -87,6 +88,7 @@ export class NetGameController implements GameController {
   private visualErrorZ = 0;
   private visualErrorYaw = 0;
   private lastReconcileErrM = 0;
+  private reconcileTimestampsMs: number[] = [];
   private lastRespawnCount = 0;
 
   private pendingInputs: InputFrame[] = [];
@@ -101,8 +103,6 @@ export class NetGameController implements GameController {
   private steerAngles = new Map<string, number>();
   private autopilot: boolean;
   private recorder: ReplayRecorder;
-  private unsubSteering: (() => void) | null = null;
-  private lastSyncedSteeringKey = '';
 
   // Measured network metrics
   private lastSnapTimeMs = 0;
@@ -177,25 +177,17 @@ export class NetGameController implements GameController {
     this.socket.on('race:results', this.onResults);
     this.socket.on('room:update', this.onRoomUpdate);
 
-    // Only active racers signal race:loaded & sync steering preferences; spectators passively observe
+    // Only active racers signal race:loaded; spectators passively observe
     if (!this.isSpectating) {
-      const initialSteering = useSettingsStore.getState().steering;
-      this.lastSyncedSteeringKey = JSON.stringify(initialSteering);
-      this.socket.emit('player:steering', { steering: initialSteering });
-      this.unsubSteering = useSettingsStore.subscribe((state) => {
-        const key = JSON.stringify(state.steering);
-        if (key !== this.lastSyncedSteeringKey) {
-          this.lastSyncedSteeringKey = key;
-          this.socket.emit('player:steering', { steering: state.steering });
-        }
-      });
       this.socket.emit('race:loaded');
     }
 
     this.lastStepPerfMs = performance.now();
     this.accumulatorS = 0;
     this.intervalId = window.setInterval(() => {
-      if (performance.now() - this.lastStepPerfMs > 80) {
+      // Only step from fallback interval when RAF is genuinely suspended/hidden (>180ms),
+      // never racing active low-FPS (15-25 FPS) integrated-GPU render frames.
+      if (performance.now() - this.lastStepPerfMs > 180) {
         this.advanceSimulation(performance.now());
         this.syncRenderCars(1);
       }
@@ -203,10 +195,6 @@ export class NetGameController implements GameController {
   }
 
   dispose(): void {
-    if (this.unsubSteering) {
-      this.unsubSteering();
-      this.unsubSteering = null;
-    }
     if (this.intervalId !== null) {
       window.clearInterval(this.intervalId);
       this.intervalId = null;
@@ -342,12 +330,10 @@ export class NetGameController implements GameController {
     let reconciled: CarState = { ...me.state };
     const frozen = me.progress.disconnected || me.progress.dnf;
     const slipTarget = this.estimateClientSlipstream(reconciled);
-    const localSteering = useSettingsStore.getState().steering;
     for (const f of this.pendingInputs) {
       reconciled = stepCar(reconciled, f, vehicle, this.track, TICK_DT, frozen, this.handlingMode, {
         weather: this.weather,
         slipstreamTarget: slipTarget,
-        steering: localSteering,
       }).state;
     }
 
@@ -357,6 +343,13 @@ export class NetGameController implements GameController {
     const errYaw = normalizeAngle(oldYaw - reconciled.yaw);
     const errDist = Math.hypot(errX, errY, errZ);
     this.lastReconcileErrM = errDist;
+    if (errDist > 0.02 || Math.abs(errYaw) > 0.005) {
+      this.reconcileTimestampsMs.push(now);
+      const cutoff = now - 1000;
+      while (this.reconcileTimestampsMs.length > 0 && this.reconcileTimestampsMs[0] < cutoff) {
+        this.reconcileTimestampsMs.shift();
+      }
+    }
 
     if (respawned || errDist > 6.0) {
       this.visualErrorX = 0;
@@ -420,9 +413,10 @@ export class NetGameController implements GameController {
       this.prevPredictedLocal = { ...this.predictedLocal };
 
       this.seq += 1;
+      const personalSensitivity = useSettingsStore.getState().steeringSensitivity;
       const frame = this.autopilot
         ? computeAutopilotInput(this.predictedLocal, this.track, this.seq, 0)
-        : this.input.sample(this.seq, TICK_DT);
+        : this.input.sample(this.seq, TICK_DT, personalSensitivity);
 
       this.socket.emit('player:input', frame);
       this.pendingInputs.push(frame);
@@ -433,7 +427,6 @@ export class NetGameController implements GameController {
       const myMeta = this.room.players.find((p) => p.id === this.localPlayerId);
       const vehicle = getVehicleDef(myMeta?.vehicleId ?? 'hachiro');
       const slipTarget = this.estimateClientSlipstream(this.predictedLocal);
-      const localSteering = useSettingsStore.getState().steering;
       this.predictedLocal = stepCar(
         this.predictedLocal,
         frame,
@@ -445,10 +438,9 @@ export class NetGameController implements GameController {
         {
           weather: this.weather,
           slipstreamTarget: slipTarget,
-          steering: localSteering,
         },
       ).state;
-      this.steerAngles.set(this.localPlayerId, this.predictedLocal.steerInput * 0.45);
+      this.steerAngles.set(this.localPlayerId, frame.steer * 0.45);
     } else if (this.raceStarted) {
       this.prevPredictedLocal = { ...this.predictedLocal };
     }
@@ -681,6 +673,18 @@ export class NetGameController implements GameController {
       frontGrip: local.state.frontGrip,
       rearGrip: local.state.rearGrip,
       steerInput: local.state.steerInput,
+      rawSteerInput: this.input.getLastRawSteer(),
+      processedSteerInput: this.input.getLastProcessedSteer(),
+      effectiveSteerAngleDeg:
+        (computeOriginalEffectiveSteerAngle(
+          local.state.steerInput,
+          vehicle.maxSteerAngle,
+          speedMs,
+          vehicle.maxSpeed,
+        ) *
+          180) /
+        Math.PI,
+      physicsTickMs: TICK_DT * 1000,
       driftFactor: local.state.driftFactor,
       handbrakeActive: local.state.handbrakeActive,
       stabilizationApplied: local.state.stabilizationApplied,
@@ -728,6 +732,13 @@ export class NetGameController implements GameController {
       snapshotRateHz: this.measuredSnapHz,
       pendingInputs: this.pendingInputs.length,
       lastReconcileErrM: this.lastReconcileErrM,
+      reconcileHz: (() => {
+        const cutoff = performance.now() - 1000;
+        while (this.reconcileTimestampsMs.length > 0 && this.reconcileTimestampsMs[0] < cutoff) {
+          this.reconcileTimestampsMs.shift();
+        }
+        return this.reconcileTimestampsMs.length;
+      })(),
     };
   }
 }

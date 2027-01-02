@@ -1,4 +1,8 @@
-import type { InputFrame } from '@turbo-rush/shared';
+import {
+  DEFAULT_STEERING_SENSITIVITY,
+  sanitizeSteeringSensitivity,
+  type InputFrame,
+} from '@turbo-rush/shared';
 
 /** Vehicle driving & in-race gameplay keys (global UI shortcuts like Escape live separately). */
 const GAME_KEY_CODES = new Set([
@@ -32,6 +36,7 @@ export interface InputCallbacks {
 
 export class KeyboardInput {
   private keys = new Set<string>();
+  private rawSteerValue: -1 | 0 | 1 = 0;
   private steerValue = 0;
   private active = false;
   private suppressed = false;
@@ -78,7 +83,18 @@ export class KeyboardInput {
 
   clearHeldKeys(): void {
     this.keys.clear();
+    this.rawSteerValue = 0;
     this.steerValue = 0;
+  }
+
+  /** Latest raw digital keyboard steering intent (-1 right, 0 neutral, +1 left) for diagnostics. */
+  getLastRawSteer(): -1 | 0 | 1 {
+    return this.rawSteerValue;
+  }
+
+  /** Latest processed keyboard steering value sent in InputFrame (-1..1) for diagnostics. */
+  getLastProcessedSteer(): number {
+    return this.steerValue;
   }
 
   private handleKeyDown = (e: KeyboardEvent) => {
@@ -121,8 +137,13 @@ export class KeyboardInput {
     }
   };
 
-  sample(seq: number, _dt: number): InputFrame {
+  sample(
+    seq: number,
+    dt: number,
+    steeringSensitivity = DEFAULT_STEERING_SENSITIVITY,
+  ): InputFrame {
     if (this.suppressed) {
+      this.rawSteerValue = 0;
       this.steerValue = 0;
       return {
         seq,
@@ -141,11 +162,23 @@ export class KeyboardInput {
     const left = this.keys.has('KeyA') || this.keys.has('ArrowLeft');
     const right = this.keys.has('KeyD') || this.keys.has('ArrowRight');
 
-    // Emit clean raw keyboard intent (-1 | 0 | 1) so progressive engagement, release,
-    // direction-change, and speed-dependent steering run identically inside the shared
-    // deterministic simulation on both client prediction and authoritative server.
-    const targetSteer = left && !right ? 1 : right && !left ? -1 : 0;
-    this.steerValue = targetSteer;
+    // Positive steer turns LEFT (+yaw).
+    // At default steeringSensitivity = 1.0, ramp === 6 * dt (bit-for-bit identical to original handling).
+    // Lowering personal sensitivity (0.40..0.99) only softens engagement ramp; release stays crisp 6 * dt.
+    const targetSteer: -1 | 0 | 1 = left && !right ? 1 : right && !left ? -1 : 0;
+    this.rawSteerValue = targetSteer;
+
+    const sens = sanitizeSteeringSensitivity(steeringSensitivity);
+    const isReturning = targetSteer === 0 || targetSteer * this.steerValue < 0;
+    const ramp = (isReturning ? 6 : 6 * sens) * dt;
+    if (this.steerValue < targetSteer) {
+      this.steerValue = Math.min(targetSteer, this.steerValue + ramp);
+    } else if (this.steerValue > targetSteer) {
+      this.steerValue = Math.max(targetSteer, this.steerValue - ramp);
+    }
+    if (Math.abs(targetSteer) === 0 && Math.abs(this.steerValue) < 0.05) {
+      this.steerValue = 0;
+    }
 
     return {
       seq,

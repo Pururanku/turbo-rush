@@ -9,7 +9,6 @@ import {
   type PublicRoomSummary,
   type RoomVisibility,
   type SpoilerStyle,
-  type SteeringSettings,
   type VehicleColor,
   type VehicleCustomization,
   type VehicleId,
@@ -29,7 +28,6 @@ export interface JoinArgs {
   spoilerStyle?: SpoilerStyle;
   headlightTint?: HeadlightTint;
   customization?: VehicleCustomization;
-  steering?: SteeringSettings;
   visibility?: RoomVisibility;
   roomName?: string;
   asSpectator?: boolean;
@@ -104,7 +102,6 @@ export class RoomManager {
         spoilerStyle: args.spoilerStyle ?? 'stock',
         headlightTint: args.headlightTint ?? 'warm',
         customization: args.customization,
-        steering: args.steering,
         ready: false,
         connected: true,
         rematch: false,
@@ -164,7 +161,6 @@ export class RoomManager {
       spoilerStyle: args.spoilerStyle ?? 'stock',
       headlightTint: args.headlightTint ?? 'warm',
       customization: args.customization,
-      steering: args.steering,
       ready: false,
       connected: true,
       rematch: false,

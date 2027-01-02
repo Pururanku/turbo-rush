@@ -623,7 +623,11 @@ export function RacePage({ clockSync }: { clockSync: ClockSync }) {
         <DevOverlay fps={perf.fps} drawCalls={perf.drawCalls} triangles={perf.triangles} />
       )}
       {!photoConfig.active && (
-        <PhysicsDebugOverlay handlingMode={handlingMode} weather={effectiveWeather} />
+        <PhysicsDebugOverlay
+          handlingMode={handlingMode}
+          weather={effectiveWeather}
+          fps={perf.fps}
+        />
       )}
 
       {paused && !photoConfig.active && (

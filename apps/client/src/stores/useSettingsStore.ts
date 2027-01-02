@@ -1,11 +1,8 @@
 import { create } from 'zustand';
 import {
-  DEFAULT_STEERING_SETTINGS,
-  getSteeringPreset,
-  sanitizeSteeringSettings,
+  DEFAULT_STEERING_SENSITIVITY,
+  sanitizeSteeringSensitivity,
   type HandlingMode,
-  type SteeringPresetId,
-  type SteeringSettings,
   type TimeOfDay,
   type WeatherType,
 } from '@turbo-rush/shared';
@@ -48,7 +45,7 @@ interface PersistedSettings extends GraphicsOptions {
   timeOfDay: TimeOfDay;
   weather: WeatherType;
   handlingMode: HandlingMode;
-  steering: SteeringSettings;
+  steeringSensitivity: number;
   skipRaceIntro: boolean;
   muteAll: boolean;
   masterVolume: number;
@@ -164,7 +161,7 @@ const DEFAULT_SETTINGS: PersistedSettings = {
   timeOfDay: 'midnight',
   weather: 'clear',
   handlingMode: 'balanced',
-  steering: { ...DEFAULT_STEERING_SETTINGS },
+  steeringSensitivity: DEFAULT_STEERING_SENSITIVITY,
   skipRaceIntro: false,
   muteAll: false,
   masterVolume: 0.85,
@@ -194,7 +191,7 @@ function loadSettings(): PersistedSettings {
       return {
         ...DEFAULT_SETTINGS,
         ...parsed,
-        steering: sanitizeSteeringSettings(parsed.steering),
+        steeringSensitivity: sanitizeSteeringSensitivity(parsed.steeringSensitivity),
       };
     }
   } catch {
@@ -219,9 +216,8 @@ interface SettingsStore extends PersistedSettings {
   applyPreset: (preset: GraphicsPreset) => void;
   setRenderStyle: (style: RenderStyle) => void;
   updateSettings: (partial: Partial<PersistedSettings>) => void;
-  applySteeringPreset: (preset: SteeringPresetId) => void;
-  updateSteering: (partial: Partial<SteeringSettings>) => void;
-  resetSteering: () => void;
+  setSteeringSensitivity: (value: number) => void;
+  resetSteeringSensitivity: () => void;
   setCameraMode: (mode: CameraMode) => void;
   cycleCameraMode: () => void;
   toggleDevOverlay: () => void;
@@ -258,7 +254,7 @@ function extractPersisted(s: SettingsStore): PersistedSettings {
     timeOfDay: s.timeOfDay,
     weather: s.weather,
     handlingMode: s.handlingMode,
-    steering: s.steering,
+    steeringSensitivity: s.steeringSensitivity,
     skipRaceIntro: s.skipRaceIntro,
     muteAll: s.muteAll,
     masterVolume: s.masterVolume,
@@ -311,27 +307,18 @@ export const useSettingsStore = create<SettingsStore>((set, get) => ({
     } else if (typeof partial.ambientVolume === 'number' && partial.environmentVolume === undefined) {
       synced.environmentVolume = partial.ambientVolume;
     }
-    if (partial.steering) {
-      synced.steering = sanitizeSteeringSettings(partial.steering);
+    if (typeof partial.steeringSensitivity === 'number') {
+      synced.steeringSensitivity = sanitizeSteeringSensitivity(partial.steeringSensitivity);
     }
     set(synced);
     saveSettings(extractPersisted(get()));
   },
-  applySteeringPreset: (preset) => {
-    set({ steering: getSteeringPreset(preset) });
+  setSteeringSensitivity: (value) => {
+    set({ steeringSensitivity: sanitizeSteeringSensitivity(value) });
     saveSettings(extractPersisted(get()));
   },
-  updateSteering: (partial) => {
-    const merged = sanitizeSteeringSettings({
-      ...get().steering,
-      ...partial,
-      preset: 'custom',
-    });
-    set({ steering: merged });
-    saveSettings(extractPersisted(get()));
-  },
-  resetSteering: () => {
-    set({ steering: { ...DEFAULT_STEERING_SETTINGS } });
+  resetSteeringSensitivity: () => {
+    set({ steeringSensitivity: DEFAULT_STEERING_SENSITIVITY });
     saveSettings(extractPersisted(get()));
   },
   setCameraMode: (cameraMode) => set({ cameraMode }),

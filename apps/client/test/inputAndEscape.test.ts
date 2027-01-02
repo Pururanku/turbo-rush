@@ -130,4 +130,33 @@ describe('Vehicle KeyboardInput separation & menu suppression', () => {
     emitWindow('keydown', makeKeyEvent('KeyC', 'c'));
     expect(onCameraCycle).toHaveBeenCalledTimes(1);
   });
+
+  it('reproduces exact original 6*dt ramp at default 1.0 sensitivity and scales only engagement when reduced', () => {
+    input = new KeyboardInput();
+    input.attach();
+
+    const dt = 1 / 30;
+    emitWindow('keydown', makeKeyEvent('KeyA', 'a'));
+    const f1 = input.sample(1, dt, 1.0);
+    expect(input.getLastRawSteer()).toBe(1);
+    expect(f1.steer).toBeCloseTo(6 * dt, 6);
+    expect(input.getLastProcessedSteer()).toBeCloseTo(6 * dt, 6);
+
+    // Release returns cleanly at 6 * dt and snaps < 0.05 to 0
+    emitWindow('keyup', makeKeyEvent('KeyA', 'a'));
+    const f2 = input.sample(2, dt, 1.0);
+    expect(input.getLastRawSteer()).toBe(0);
+    expect(f2.steer).toBe(0);
+
+    // Reduced personal sensitivity (0.60) softens engagement ramp while keeping release crisp
+    emitWindow('keydown', makeKeyEvent('KeyD', 'd'));
+    const gentle1 = input.sample(3, dt, 0.6);
+    expect(gentle1.steer).toBeCloseTo(-6 * 0.6 * dt, 6);
+    expect(Math.abs(gentle1.steer)).toBeLessThan(Math.abs(f1.steer));
+
+    // Releasing key returns at full 6 * dt even when personal engagement sensitivity is lowered
+    emitWindow('keyup', makeKeyEvent('KeyD', 'd'));
+    const gentleRelease = input.sample(4, dt, 0.6);
+    expect(gentleRelease.steer).toBe(0);
+  });
 });

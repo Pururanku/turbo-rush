@@ -13,14 +13,12 @@ import {
   normalizeRoomCode,
   normalizeRoomName,
   sanitizeCustomization,
-  sanitizeSteeringSettings,
   type Ack,
   type ErrorCode,
   type HeadlightTint,
   type QuickChatId,
   type RoomVisibility,
   type SpoilerStyle,
-  type SteeringSettings,
   type VehicleColor,
   type VehicleCustomization,
   type VehicleId,
@@ -45,7 +43,6 @@ export interface ValidProfile {
   spoilerStyle: SpoilerStyle;
   headlightTint: HeadlightTint;
   customization: VehicleCustomization;
-  steering: SteeringSettings;
 }
 
 export function parseProfile(
@@ -81,7 +78,6 @@ export function parseProfile(
     spoilerStyle,
     headlightTint,
   });
-  const steering = sanitizeSteeringSettings(raw.steering);
   const synced = raw.customization ? deriveLegacyFields(customization) : null;
   return {
     ok: true,
@@ -94,7 +90,6 @@ export function parseProfile(
       spoilerStyle: synced ? synced.spoilerStyle : spoilerStyle,
       headlightTint: synced ? synced.headlightTint : headlightTint,
       customization,
-      steering,
     },
   };
 }
@@ -194,15 +189,6 @@ export function parseReady(
     return { ok: false, code: 'INVALID_PAYLOAD', message: 'Expected boolean ready field' };
   }
   return { ok: true, ready: raw.ready };
-}
-
-export function parsePlayerSteering(
-  raw: unknown,
-): { ok: true; steering: SteeringSettings } | { ok: false; code: ErrorCode; message: string } {
-  if (!isPlainObject(raw) || !isPlainObject(raw.steering)) {
-    return { ok: false, code: 'INVALID_PAYLOAD', message: 'Expected steering settings object' };
-  }
-  return { ok: true, steering: sanitizeSteeringSettings(raw.steering) };
 }
 
 export function parseChatSend(

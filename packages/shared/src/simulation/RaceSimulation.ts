@@ -6,11 +6,6 @@ import {
   type WeatherType,
 } from '../constants/game';
 import type { HandlingMode } from '../constants/handling';
-import {
-  DEFAULT_STEERING_SETTINGS,
-  sanitizeSteeringSettings,
-  type SteeringSettings,
-} from '../constants/steering';
 import { INPUT_QUEUE_MAX } from '../constants/network';
 import type { BuiltTrack } from '../tracks/buildTrack';
 import type { InputFrame } from '../types/input';
@@ -37,17 +32,14 @@ export interface RaceEntrant {
   vehicleId: VehicleId;
   color: string;
   slot: number;
-  steering?: SteeringSettings;
 }
 
 interface InternalRacer {
   entrant: RaceEntrant;
   state: CarState;
   progress: RacerProgress;
-  steering: SteeringSettings;
   inputQueue: InputFrame[];
   lastInput: InputFrame | null;
-  staleInputTicks: number;
   lastSeq: number;
   lastResetMs: number;
   stuckTimer: number;
@@ -100,12 +92,8 @@ export class RaceSimulation {
         entrant,
         state,
         progress: createInitialProgress(0),
-        steering: entrant.steering
-          ? sanitizeSteeringSettings(entrant.steering)
-          : { ...DEFAULT_STEERING_SETTINGS },
         inputQueue: [],
         lastInput: null,
-        staleInputTicks: 0,
         lastSeq: 0,
         lastResetMs: -RESET_COOLDOWN_MS,
         stuckTimer: 0,
@@ -118,18 +106,6 @@ export class RaceSimulation {
 
   setStarted(started: boolean): void {
     this.started = started;
-  }
-
-  /** Updates a racer's server-validated progressive steering preferences deterministically. */
-  setPlayerSteering(playerId: string, steering: SteeringSettings): boolean {
-    const racer = this.racers.get(playerId);
-    if (!racer) return false;
-    racer.steering = sanitizeSteeringSettings(steering);
-    return true;
-  }
-
-  getPlayerSteering(playerId: string): SteeringSettings | undefined {
-    return this.racers.get(playerId)?.steering;
   }
 
   queueInput(playerId: string, frame: InputFrame): boolean {
@@ -280,17 +256,8 @@ export class RaceSimulation {
         if (racer.inputQueue.length > 0) {
           input = racer.inputQueue.shift()!;
           racer.lastInput = input;
-          racer.staleInputTicks = 0;
           racer.lastSeq = input.seq;
-        } else if (racer.lastInput) {
-          racer.staleInputTicks += 1;
-          // Under brief network jitter (>66ms packet starvation), taper stale repeated steering
-          // toward neutral so latency spikes never amplify a short A/D tap into a hard swerve.
-          if (racer.staleInputTicks > 2 && Math.abs(racer.lastInput.steer) > 0) {
-            const decayedSteer =
-              Math.abs(racer.lastInput.steer) < 0.04 ? 0 : racer.lastInput.steer * 0.72;
-            racer.lastInput = { ...racer.lastInput, steer: decayedSteer };
-          }
+        } else {
           input = racer.lastInput;
         }
       }
@@ -312,7 +279,6 @@ export class RaceSimulation {
           weather: this.weather,
           slipstreamTarget,
           controlledBrake: isDisconnected,
-          steering: racer.steering,
         },
       );
       racer.state = res.state;

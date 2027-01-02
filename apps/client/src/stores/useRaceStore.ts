@@ -33,6 +33,10 @@ export interface RaceHudState {
   frontGrip: number;
   rearGrip: number;
   steerInput: number;
+  rawSteerInput: number;
+  processedSteerInput: number;
+  effectiveSteerAngleDeg: number;
+  physicsTickMs: number;
   driftFactor: number;
   handbrakeActive: boolean;
   stabilizationApplied: number;
@@ -82,6 +86,7 @@ export interface RaceHudState {
   snapshotRateHz: number;
   pendingInputs: number;
   lastReconcileErrM: number;
+  reconcileHz: number;
 }
 
 interface RaceStore extends RaceHudState {
@@ -105,6 +110,10 @@ const INITIAL_HUD: RaceHudState = {
   frontGrip: 1,
   rearGrip: 1,
   steerInput: 0,
+  rawSteerInput: 0,
+  processedSteerInput: 0,
+  effectiveSteerAngleDeg: 0,
+  physicsTickMs: 1000 / 30,
   driftFactor: 0,
   handbrakeActive: false,
   stabilizationApplied: 0,
@@ -148,6 +157,7 @@ const INITIAL_HUD: RaceHudState = {
   snapshotRateHz: 0,
   pendingInputs: 0,
   lastReconcileErrM: 0,
+  reconcileHz: 0,
 };
 
 export const useRaceStore = create<RaceStore>((set) => ({

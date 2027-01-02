@@ -14,7 +14,6 @@ import { Panel } from '../components/Panel';
 import { getSocket } from '../game/networking/socket';
 import { soundEngine } from '../game/systems/audio';
 import { useAppStore } from '../stores/useAppStore';
-import { useSettingsStore } from '../stores/useSettingsStore';
 
 export function MultiplayerMenu() {
   const nickname = useAppStore((s) => s.nickname);
@@ -100,7 +99,6 @@ export function MultiplayerMenu() {
         spoilerStyle,
         headlightTint,
         customization,
-        steering: useSettingsStore.getState().steering,
         visibility,
         roomName: roomName.trim() || `${validNick}'s Pass`,
       },
@@ -146,7 +144,6 @@ export function MultiplayerMenu() {
         spoilerStyle,
         headlightTint,
         customization,
-        steering: useSettingsStore.getState().steering,
         asSpectator,
       },
       (res) => {
